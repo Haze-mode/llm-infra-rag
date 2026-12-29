@@ -14,6 +14,7 @@ llm-infra-rag/
 │   └── embed.py           # chunk 向量化（corpus/embeddings.npy）
 ├── eval/
 │   ├── questions.json     # 50 题评测集（fact 25 / compare 15 / boundary 10）
+│   ├── config.json        # 默认评测配置（retriever / rerank / topk / answer / judge）
 │   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 rerank/生成/判分 + 历史对比
 │   └── history.jsonl      # 每次评测结果（自动追加）
 ├── corpus/                # 语料与向量（.gitignore，不入库）
@@ -41,7 +42,7 @@ python scripts/embed.py
 python eval/run.py --retriever vector --rerank none --topk 3 --name m1-vector-e5
 python eval/run.py --retriever hybrid --rerank none --topk 3 --name m1-hybrid-e5
 
-# 5) 默认配置（M2）：代码里已指定 hybrid + bge-reranker-v2-m3，直接运行即可
+# 5) 默认配置（M2）：eval/config.json 里已指定 hybrid + bge-reranker-v2-m3，直接运行即可
 #    （首次会下 rerank 模型约 2.2GB，之后走本地缓存）
 python eval/run.py
 python eval/run.py --name m2-hybrid-bge-rerank
@@ -84,7 +85,7 @@ $env:MODEL_NAME = "your-model"
 python eval/run.py --retriever bm25 --rerank none --answer api --judge api --name m0-bm25-baseline
 ```
 
-不传 `--retriever` / `--rerank` 时默认用 M2 配置（hybrid + bge-reranker-v2-m3）。
+`--retriever` / `--rerank` / `--topk` 等的默认值来自 `eval/config.json`（当前为 M2 配置），命令行参数优先于配置文件。
 `--answer api` 生成答案并算字符 F1 / boundary 拒答率；`--judge api` 额外让模型评 0-5 分并判断是否编造。
 
 ## 下一步

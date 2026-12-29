@@ -1,0 +1,7 @@
+{
+  "retriever": "hybrid",
+  "rerank": "BAAI/bge-reranker-v2-m3",
+  "topk": 3,
+  "answer": "none",
+  "judge": "none"
+}

@@ -1,6 +1,7 @@
 """一键评测：检索（BM25 / 向量 / RRF 混合）+ rerank + 原样 prompt 生成 + 打分 + 历史对比。
 
-默认配置（直接运行即可，M2）：--retriever hybrid --rerank BAAI/bge-reranker-v2-m3 --topk 3
+默认配置放在 eval/config.json（当前 M2：retriever=hybrid, rerank=BAAI/bge-reranker-v2-m3, topk=3），
+优先级：命令行参数 > eval/config.json > 代码里的 DEFAULT_CONFIG。
 
 常用命令：
     # 1) 找某关键词对应的 chunk id（用来填 questions.json 的 gold_chunk_ids）
@@ -43,6 +44,36 @@ SYSTEM_PROMPT = (
 
 
 # ---------- 基础 IO ----------
+
+CONFIG_PATH = ROOT / "eval" / "config.json"
+DEFAULT_CONFIG = {
+    "retriever": "hybrid",
+    "rerank": "BAAI/bge-reranker-v2-m3",
+    "topk": 3,
+    "answer": "none",
+    "judge": "none",
+}
+
+
+def load_config():
+    cfg = dict(DEFAULT_CONFIG)
+    if CONFIG_PATH.exists():
+        try:
+            user = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            raise SystemExit(f"eval/config.json 不是合法 JSON：{e}")
+        if not isinstance(user, dict):
+            raise SystemExit("eval/config.json 应该是一个 JSON 对象")
+        cfg.update({k: v for k, v in user.items() if k in DEFAULT_CONFIG})
+    for key, allowed in (
+        ("retriever", ("bm25", "vector", "hybrid")),
+        ("answer", ("none", "api")),
+        ("judge", ("none", "api")),
+    ):
+        if cfg[key] not in allowed:
+            raise SystemExit(f"eval/config.json 里 {key}={cfg[key]!r} 不合法，可选：{', '.join(allowed)}")
+    return cfg
+
 
 def load_chunks():
     if not CHUNKS_PATH.exists():
@@ -355,24 +386,26 @@ def run_eval(args):
 
 
 def main():
+    cfg = load_config()
     ap = argparse.ArgumentParser()
     ap.add_argument("--search", default=None, help="先搜 chunk：打印关键词命中的 chunk id")
     ap.add_argument(
         "--retriever",
-        default="hybrid",
+        default=cfg["retriever"],
         choices=["bm25", "vector", "hybrid"],
-        help="默认 hybrid（M2 配置）；只跑 BM25 基线用 --retriever bm25",
+        help="默认值来自 eval/config.json；只跑 BM25 基线用 --retriever bm25",
     )
     ap.add_argument(
         "--rerank",
-        default="BAAI/bge-reranker-v2-m3",
-        help="cross-encoder 重排模型名；默认 BAAI/bge-reranker-v2-m3，传 none 关闭重排",
+        default=cfg["rerank"],
+        help="cross-encoder 重排模型名，默认值来自 eval/config.json；传 none 关闭重排",
     )
-    ap.add_argument("--topk", type=int, default=3)
-    ap.add_argument("--answer", default="none", choices=["none", "api"])
-    ap.add_argument("--judge", default="none", choices=["none", "api"])
+    ap.add_argument("--topk", type=int, default=cfg["topk"])
+    ap.add_argument("--answer", default=cfg["answer"], choices=["none", "api"])
+    ap.add_argument("--judge", default=cfg["judge"], choices=["none", "api"])
     ap.add_argument("--name", default=None)
     args = ap.parse_args()
+    args.topk = int(args.topk)
     if args.rerank and args.rerank.lower() == "none":
         args.rerank = None
 
