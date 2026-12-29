@@ -77,6 +77,6 @@ python eval/run.py --answer api --judge api --name m0-bm25-baseline
 - M3：生成评测（F1、拒答率、编造率）
 - M4：FastAPI + demo 页面
 
-## License
+## 版权
 
-MIT
+保留所有权利（All rights reserved）。本仓库仅公开供查看，未授予复制、修改、分发或商用许可。
