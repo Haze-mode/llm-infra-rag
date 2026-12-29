@@ -63,10 +63,11 @@ python eval/run.py --retriever vector --search "分块预填充"
 | 阶段 | 配置 | Hit@3 |
 |---|---|---|
 | M0 | BM25 + jieba 分词，top-3 | 0.3250（13/40） |
-| M1 | 向量检索（paraphrase-multilingual-MiniLM-L12-v2），top-3 | 0.3250（13/40） |
-| M1 | BM25 + 向量 RRF 混合（k=60），top-3 | 0.4750（19/40） |
+| M1 | 向量检索 MiniLM-L12-v2（max_seq 128，59% chunk 被截断），top-3 | 0.3250（13/40） |
+| M1 | 向量检索 multilingual-e5-base（512 token，query/passage 前缀），top-3 | 0.3750（15/40） |
+| M1 | BM25 + E5 向量 RRF 混合（k=60），top-3 | 0.4750（19/40） |
 
-说明：40 道非 boundary 题参与 Hit@K；BM25 只认字面，问题里带英文术语的题容易命中，纯中文表述的题基本全灭。向量检索能覆盖一部分纯中文问句，但单独看不比 BM25 强；两路排名互补，RRF 融合后从中 13 题提升到 19 题。
+说明：40 道非 boundary 题参与 Hit@K；BM25 只认字面，问题里带英文术语的题容易命中，纯中文表述的题基本全灭。MiniLM 只能看前 128 token，单独看不比 BM25 强；换成检索专用的 multilingual-e5-base 后单向量升到 0.3750，两路排名互补，RRF 融合后从中 13 题提升到 19 题。另：按"gold 所在文件出现在 top-3"算，BM25 25/40、E5 向量 23/40、混合 27/40，说明大量失手其实是撞到了同文件的相邻 chunk。
 
 ## 完整评测（需要 OpenAI 兼容 API）
 

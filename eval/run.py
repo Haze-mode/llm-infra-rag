@@ -80,7 +80,7 @@ def bm25_rank(bm25, query: str, topn: int):
 
 # ---------- 检索：向量 + RRF 混合 ----------
 
-DEFAULT_EMBED_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
+DEFAULT_EMBED_MODEL = "intfloat/multilingual-e5-base"
 EMBEDDINGS_PATH = ROOT / "corpus" / "embeddings.npy"
 EMBEDDINGS_META_PATH = ROOT / "corpus" / "embeddings_meta.json"
 RRF_K = 60
@@ -101,13 +101,14 @@ def load_vector_store(chunks):
         raise SystemExit(
             f"向量数({emb.shape[0]})和 chunk 数({len(chunks)})不一致，重新运行 python scripts/embed.py"
         )
-    model = SentenceTransformer(meta.get("model", DEFAULT_EMBED_MODEL))
-    return model, emb
+    model_name = meta.get("model", DEFAULT_EMBED_MODEL)
+    model = SentenceTransformer(model_name)
+    return model, emb, model_name
 
 
-def vector_rank(model, emb, query: str, topn: int):
+def vector_rank(model, emb, query: str, topn: int, prefix: str = ""):
     import numpy as np
-    q = model.encode([query], normalize_embeddings=True)[0]
+    q = model.encode([prefix + query], normalize_embeddings=True)[0]
     return [int(i) for i in np.argsort(-(emb @ q))[:topn]]
 
 
@@ -125,15 +126,18 @@ class Retriever:
         self.chunks = chunks
         self.bm25 = build_bm25(chunks) if name in ("bm25", "hybrid") else None
         self.model = self.emb = None
+        self.query_prefix = ""
         if name in ("vector", "hybrid"):
-            self.model, self.emb = load_vector_store(chunks)
+            self.model, self.emb, model_name = load_vector_store(chunks)
+            if "e5" in model_name.lower():
+                self.query_prefix = "query: "
 
     def search(self, query: str, topk: int):
         if self.name == "bm25":
             order = bm25_rank(self.bm25, query, topk)
         else:
             pool = max(topk * 10, 50)
-            vec = vector_rank(self.model, self.emb, query, pool)
+            vec = vector_rank(self.model, self.emb, query, pool, self.query_prefix)
             if self.name == "vector":
                 order = vec[:topk]
             else:

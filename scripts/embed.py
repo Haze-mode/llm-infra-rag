@@ -2,9 +2,11 @@
 
 用法：
     python scripts/embed.py
-    python scripts/embed.py --model BAAI/bge-m3
+    python scripts/embed.py --model paraphrase-multilingual-MiniLM-L12-v2
 
-首次运行会从 hf-mirror.com 下载模型（默认 paraphrase-multilingual-MiniLM-L12-v2，约 470MB）。
+默认模型 intfloat/multilingual-e5-base：多语言检索模型，512 token；
+E5 系列要求文档侧加 "passage: " 前缀（查询侧对应 "query: "，在 run.py 里加）。
+首次运行会从 hf-mirror.com 下载模型（约 1.1GB）。
 """
 import argparse
 import json
@@ -19,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHUNKS_PATH = ROOT / "corpus" / "chunks.jsonl"
 EMBEDDINGS_PATH = ROOT / "corpus" / "embeddings.npy"
 META_PATH = ROOT / "corpus" / "embeddings_meta.json"
-DEFAULT_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
+DEFAULT_MODEL = "intfloat/multilingual-e5-base"
 
 
 def main():
@@ -41,6 +43,8 @@ def main():
             if line:
                 chunks.append(json.loads(line))
     texts = [f"{c['title']}\n{c['text']}" for c in chunks]
+    if "e5" in args.model.lower():
+        texts = [f"passage: {t}" for t in texts]
 
     print(f"模型：{args.model}；chunk：{len(chunks)} 个")
     t0 = time.time()
