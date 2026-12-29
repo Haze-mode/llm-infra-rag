@@ -2,7 +2,7 @@
 
 以 vLLM / SGLang 官方文档为语料，自建 50 题中英跨语言评测集，逐项对比检索与生成优化的效果。
 
-当前进度：**M1 混合检索已完成**（BM25 + 多语言向量 + RRF，Hit@3 = 0.4750）；下一步 rerank 与生成评测。
+当前进度：**M2 rerank 已完成**（BM25 + E5 向量 RRF + bge-reranker-v2-m3，Hit@3 = 0.6000）；下一步生成评测（M3）与 demo（M4）。
 
 ## 目录
 
@@ -14,7 +14,7 @@ llm-infra-rag/
 │   └── embed.py           # chunk 向量化（corpus/embeddings.npy）
 ├── eval/
 │   ├── questions.json     # 50 题评测集（fact 25 / compare 15 / boundary 10）
-│   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选生成/判分 + 历史对比
+│   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 rerank/生成/判分 + 历史对比
 │   └── history.jsonl      # 每次评测结果（自动追加）
 ├── corpus/                # 语料与向量（.gitignore，不入库）
 └── requirements.txt
@@ -36,12 +36,15 @@ python scripts/chunk.py
 # 3) 只跑 BM25 检索基线（不需要 API key）
 python eval/run.py --retriever bm25 --topk 3 --name m0-bm25-baseline
 
-# 4) 向量 / 混合检索：先算 embeddings（从 hf-mirror 下模型，约 470MB）
+# 4) 向量 / 混合检索：先算 embeddings（默认 multilingual-e5-base，从 hf-mirror 下约 1.1GB）
 python scripts/embed.py
-python eval/run.py --retriever vector --topk 3 --name m1-vector-minilm
-python eval/run.py --retriever hybrid --topk 3 --name m1-hybrid-rrf
+python eval/run.py --retriever vector --topk 3 --name m1-vector-e5
+python eval/run.py --retriever hybrid --topk 3 --name m1-hybrid-e5
 
-# 5) 查 chunk id
+# 5) rerank：在混合检索 top-50 里用 cross-encoder 重排（模型约 2.2GB）
+python eval/run.py --retriever hybrid --rerank BAAI/bge-reranker-v2-m3 --topk 3 --name m2-hybrid-bge-rerank
+
+# 6) 查 chunk id
 python eval/run.py --search "PagedAttention"
 python eval/run.py --retriever vector --search "分块预填充"
 ```
@@ -66,8 +69,9 @@ python eval/run.py --retriever vector --search "分块预填充"
 | M1 | 向量检索 MiniLM-L12-v2（max_seq 128，59% chunk 被截断），top-3 | 0.3250（13/40） |
 | M1 | 向量检索 multilingual-e5-base（512 token，query/passage 前缀），top-3 | 0.3750（15/40） |
 | M1 | BM25 + E5 向量 RRF 混合（k=60），top-3 | 0.4750（19/40） |
+| M2 | 混合 top-50 + bge-reranker-v2-m3 cross-encoder 重排，top-3 | 0.6000（24/40） |
 
-说明：40 道非 boundary 题参与 Hit@K；BM25 只认字面，问题里带英文术语的题容易命中，纯中文表述的题基本全灭。MiniLM 只能看前 128 token，单独看不比 BM25 强；换成检索专用的 multilingual-e5-base 后单向量升到 0.3750，两路排名互补，RRF 融合后从中 13 题提升到 19 题。另：按"gold 所在文件出现在 top-3"算，BM25 25/40、E5 向量 23/40、混合 27/40，说明大量失手其实是撞到了同文件的相邻 chunk。
+说明：40 道非 boundary 题参与 Hit@K；BM25 只认字面，问题里带英文术语的题容易命中，纯中文表述的题基本全灭。MiniLM 只能看前 128 token，单独看不比 BM25 强；换成检索专用的 multilingual-e5-base 后单向量升到 0.3750，两路排名互补，RRF 融合后从中 13 题提升到 19 题；再用 cross-encoder 对混合 top-50 重排，提到 24 题。另：按"gold 所在文件出现在 top-3"算，BM25 25/40、E5 向量 23/40、混合 27/40，说明大量失手其实是撞到了同文件的相邻 chunk；混合 top-50 含 gold 的题只有 29/40，这是 rerank 的理论上限。
 
 ## 完整评测（需要 OpenAI 兼容 API）
 
@@ -83,7 +87,7 @@ python eval/run.py --answer api --judge api --name m0-bm25-baseline
 ## 下一步
 
 - M1 已完成：向量检索 + BM25 RRF 混合
-- M2：rerank
+- M2 已完成：cross-encoder rerank
 - M3：生成评测（F1、拒答率、编造率）
 - M4：FastAPI + demo 页面
 

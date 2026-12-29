@@ -120,8 +120,16 @@ def rrf_fuse(rankings, topk: int, k: int = RRF_K):
     return sorted(scores, key=lambda i: scores[i], reverse=True)[:topk]
 
 
+def load_reranker(model_name: str):
+    os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+    from sentence_transformers import CrossEncoder
+    return CrossEncoder(model_name, max_length=512)
+
+
 class Retriever:
-    def __init__(self, name: str, chunks):
+    RERANK_POOL = 50
+
+    def __init__(self, name: str, chunks, rerank_model: Optional[str] = None):
         self.name = name
         self.chunks = chunks
         self.bm25 = build_bm25(chunks) if name in ("bm25", "hybrid") else None
@@ -131,17 +139,25 @@ class Retriever:
             self.model, self.emb, model_name = load_vector_store(chunks)
             if "e5" in model_name.lower():
                 self.query_prefix = "query: "
+        self.reranker = load_reranker(rerank_model) if rerank_model else None
+
+    def _base_order(self, query: str, topn: int):
+        if self.name == "bm25":
+            return bm25_rank(self.bm25, query, topn)
+        vec = vector_rank(self.model, self.emb, query, topn, self.query_prefix)
+        if self.name == "vector":
+            return vec
+        return rrf_fuse([bm25_rank(self.bm25, query, topn), vec], topn)
 
     def search(self, query: str, topk: int):
-        if self.name == "bm25":
-            order = bm25_rank(self.bm25, query, topk)
+        if self.reranker is None:
+            order = self._base_order(query, max(topk * 10, 50))[:topk]
         else:
-            pool = max(topk * 10, 50)
-            vec = vector_rank(self.model, self.emb, query, pool, self.query_prefix)
-            if self.name == "vector":
-                order = vec[:topk]
-            else:
-                order = rrf_fuse([bm25_rank(self.bm25, query, pool), vec], topk)
+            pool = self._base_order(query, self.RERANK_POOL)
+            pairs = [(query, f"{self.chunks[i]['title']}\n{self.chunks[i]['text']}") for i in pool]
+            scores = self.reranker.predict(pairs)
+            ranked = sorted(zip(pool, scores), key=lambda x: x[1], reverse=True)[:topk]
+            order = [i for i, _ in ranked]
         return [self.chunks[i] for i in order]
 
 
@@ -225,7 +241,7 @@ def cmd_search(retriever: Retriever, keyword: str, topk: int):
 def run_eval(args):
     chunks = load_chunks()
     questions = load_questions()
-    retriever = Retriever(args.retriever, chunks)
+    retriever = Retriever(args.retriever, chunks, args.rerank)
 
     client = model = None
     if args.answer == "api" or args.judge == "api":
@@ -236,7 +252,7 @@ def run_eval(args):
     f1_scores, judge_scores = [], []
     halluc = judged = 0
 
-    print(f"配置：retriever={args.retriever} topk={args.topk} answer={args.answer} judge={args.judge}")
+    print(f"配置：retriever={args.retriever} rerank={args.rerank or 'none'} topk={args.topk} answer={args.answer} judge={args.judge}")
     print(f"评测题：{len(questions)} 道\n")
 
     for q in questions:
@@ -286,6 +302,7 @@ def run_eval(args):
         "ts": datetime.now().isoformat(timespec="seconds"),
         "name": args.name or f"{args.retriever}-top{args.topk}-{args.answer}",
         "retriever": args.retriever,
+        "rerank": args.rerank or "none",
         "topk": args.topk,
         "answer": args.answer,
         "judge": args.judge,
@@ -336,6 +353,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--search", default=None, help="先搜 chunk：打印关键词命中的 chunk id")
     ap.add_argument("--retriever", default="bm25", choices=["bm25", "vector", "hybrid"])
+    ap.add_argument("--rerank", default=None, help="cross-encoder 重排模型名，如 BAAI/bge-reranker-v2-m3；不填则不重排")
     ap.add_argument("--topk", type=int, default=3)
     ap.add_argument("--answer", default="none", choices=["none", "api"])
     ap.add_argument("--judge", default="none", choices=["none", "api"])
@@ -344,7 +362,7 @@ def main():
 
     chunks = load_chunks()
     if args.search:
-        cmd_search(Retriever(args.retriever, chunks), args.search, args.topk)
+        cmd_search(Retriever(args.retriever, chunks, args.rerank), args.search, args.topk)
         return
     run_eval(args)
 
