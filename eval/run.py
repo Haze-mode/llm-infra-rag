@@ -1,11 +1,12 @@
-"""一键评测：检索（BM25 基线）+ 原样 prompt 生成 + 打分 + 历史对比。
+"""一键评测：检索（BM25 / 向量 / RRF 混合）+ 原样 prompt 生成 + 打分 + 历史对比。
 
 常用命令：
     # 1) 切完 chunk 后，找某关键词对应的 chunk id（用来填 questions.json 的 gold_chunk_ids）
     python eval/run.py --search "PagedAttention"
+    python eval/run.py --retriever vector --search "前缀缓存"
 
-    # 2) 只跑检索基线（不需要 API key）
-    python eval/run.py --answer none --name m0-bm25-retrieval
+    # 2) 只跑检索评测（不需要 API key）
+    python eval/run.py --retriever bm25 --answer none --name m0-bm25-retrieval
 
     # 3) 跑完整基线：BM25 + 原样 prompt 生成 + 字符 F1 打分（需要 OpenAI 兼容 API）
     set OPENAI_API_KEY=...
@@ -72,10 +73,72 @@ def build_bm25(chunks):
     return BM25Okapi(corpus)
 
 
-def bm25_search(bm25, chunks, query: str, topk: int):
+def bm25_rank(bm25, query: str, topn: int):
     scores = bm25.get_scores(tokenize(query))
-    order = sorted(range(len(chunks)), key=lambda i: scores[i], reverse=True)[:topk]
-    return [chunks[i] for i in order]
+    return sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:topn]
+
+
+# ---------- 检索：向量 + RRF 混合 ----------
+
+DEFAULT_EMBED_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
+EMBEDDINGS_PATH = ROOT / "corpus" / "embeddings.npy"
+EMBEDDINGS_META_PATH = ROOT / "corpus" / "embeddings_meta.json"
+RRF_K = 60
+
+
+def load_vector_store(chunks):
+    import numpy as np
+    os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+    from sentence_transformers import SentenceTransformer
+
+    if not EMBEDDINGS_PATH.exists():
+        raise SystemExit("找不到 corpus/embeddings.npy，先运行 python scripts/embed.py")
+    meta = {}
+    if EMBEDDINGS_META_PATH.exists():
+        meta = json.loads(EMBEDDINGS_META_PATH.read_text(encoding="utf-8"))
+    emb = np.load(EMBEDDINGS_PATH)
+    if emb.shape[0] != len(chunks):
+        raise SystemExit(
+            f"向量数({emb.shape[0]})和 chunk 数({len(chunks)})不一致，重新运行 python scripts/embed.py"
+        )
+    model = SentenceTransformer(meta.get("model", DEFAULT_EMBED_MODEL))
+    return model, emb
+
+
+def vector_rank(model, emb, query: str, topn: int):
+    import numpy as np
+    q = model.encode([query], normalize_embeddings=True)[0]
+    return [int(i) for i in np.argsort(-(emb @ q))[:topn]]
+
+
+def rrf_fuse(rankings, topk: int, k: int = RRF_K):
+    scores = {}
+    for ranking in rankings:
+        for rank, idx in enumerate(ranking):
+            scores[idx] = scores.get(idx, 0.0) + 1.0 / (k + rank + 1)
+    return sorted(scores, key=lambda i: scores[i], reverse=True)[:topk]
+
+
+class Retriever:
+    def __init__(self, name: str, chunks):
+        self.name = name
+        self.chunks = chunks
+        self.bm25 = build_bm25(chunks) if name in ("bm25", "hybrid") else None
+        self.model = self.emb = None
+        if name in ("vector", "hybrid"):
+            self.model, self.emb = load_vector_store(chunks)
+
+    def search(self, query: str, topk: int):
+        if self.name == "bm25":
+            order = bm25_rank(self.bm25, query, topk)
+        else:
+            pool = max(topk * 10, 50)
+            vec = vector_rank(self.model, self.emb, query, pool)
+            if self.name == "vector":
+                order = vec[:topk]
+            else:
+                order = rrf_fuse([bm25_rank(self.bm25, query, pool), vec], topk)
+        return [self.chunks[i] for i in order]
 
 
 # ---------- 生成：原样 prompt ----------
@@ -148,9 +211,8 @@ def judge_answer(client, model, question, gold, pred) -> Optional[dict]:
 
 # ---------- 主流程 ----------
 
-def cmd_search(chunks, keyword: str, topk: int):
-    bm25 = build_bm25(chunks)
-    hits = bm25_search(bm25, chunks, keyword, topk)
+def cmd_search(retriever: Retriever, keyword: str, topk: int):
+    hits = retriever.search(keyword, topk)
     for c in hits:
         snippet = re.sub(r"\s+", " ", c["text"])[:160]
         print(f"- {c['id']}\n    {c['title']}\n    {snippet}...")
@@ -159,7 +221,7 @@ def cmd_search(chunks, keyword: str, topk: int):
 def run_eval(args):
     chunks = load_chunks()
     questions = load_questions()
-    bm25 = build_bm25(chunks)
+    retriever = Retriever(args.retriever, chunks)
 
     client = model = None
     if args.answer == "api" or args.judge == "api":
@@ -177,7 +239,7 @@ def run_eval(args):
         qid = q.get("id", "?")
         qtype = q.get("type", "fact")
         question = q["question"]
-        retrieved = bm25_search(bm25, chunks, question, args.topk)
+        retrieved = retriever.search(question, args.topk)
         ret_ids = [c["id"] for c in retrieved]
 
         line = f"[{qid}] {qtype} | 检索: " + ", ".join(ret_ids)
@@ -269,7 +331,7 @@ def run_eval(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--search", default=None, help="先搜 chunk：打印关键词命中的 chunk id")
-    ap.add_argument("--retriever", default="bm25", choices=["bm25"])
+    ap.add_argument("--retriever", default="bm25", choices=["bm25", "vector", "hybrid"])
     ap.add_argument("--topk", type=int, default=3)
     ap.add_argument("--answer", default="none", choices=["none", "api"])
     ap.add_argument("--judge", default="none", choices=["none", "api"])
@@ -278,7 +340,7 @@ def main():
 
     chunks = load_chunks()
     if args.search:
-        cmd_search(chunks, args.search, args.topk)
+        cmd_search(Retriever(args.retriever, chunks), args.search, args.topk)
         return
     run_eval(args)
 

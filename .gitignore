@@ -1,6 +1,7 @@
 # 语料原文不入库（版权/体积）
 corpus/raw/
 corpus/chunks.jsonl
+corpus/embeddings*
 
 # Python
 __pycache__/

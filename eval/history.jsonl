@@ -5,3 +5,5 @@
 {"ts": "2026-12-28T21:17:20", "name": "m0-bm25-baseline", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.0}
 {"ts": "2026-12-28T21:47:43", "name": "m0-bm25-baseline", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.325}
 {"ts": "2026-12-28T21:51:06", "name": "bm25-top3-none", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.325}
+{"ts": "2026-12-29T14:55:52", "name": "m1-vector-minilm", "retriever": "vector", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.325}
+{"ts": "2026-12-29T14:57:31", "name": "m1-hybrid-rrf", "retriever": "hybrid", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.475}
