@@ -33,16 +33,18 @@ python scripts/fetch_corpus.py
 # 2) 切 chunk：703 个文档 -> 17461 个 chunk（平均 397 字，单条上限 600）
 python scripts/chunk.py
 
-# 3) 只跑 BM25 检索基线（不需要 API key）
-python eval/run.py --retriever bm25 --topk 3 --name m0-bm25-baseline
+# 3) 只跑 BM25 检索基线（不需要 API key；--rerank none 关掉默认的 rerank）
+python eval/run.py --retriever bm25 --rerank none --topk 3 --name m0-bm25-baseline
 
-# 4) 向量 / 混合检索：先算 embeddings（默认 multilingual-e5-base，从 hf-mirror 下约 1.1GB）
+# 4) 向量 / 混合检索（不带 rerank）：先算 embeddings（默认 multilingual-e5-base，从 hf-mirror 下约 1.1GB）
 python scripts/embed.py
-python eval/run.py --retriever vector --topk 3 --name m1-vector-e5
-python eval/run.py --retriever hybrid --topk 3 --name m1-hybrid-e5
+python eval/run.py --retriever vector --rerank none --topk 3 --name m1-vector-e5
+python eval/run.py --retriever hybrid --rerank none --topk 3 --name m1-hybrid-e5
 
-# 5) rerank：在混合检索 top-50 里用 cross-encoder 重排（模型约 2.2GB）
-python eval/run.py --retriever hybrid --rerank BAAI/bge-reranker-v2-m3 --topk 3 --name m2-hybrid-bge-rerank
+# 5) 默认配置（M2）：代码里已指定 hybrid + bge-reranker-v2-m3，直接运行即可
+#    （首次会下 rerank 模型约 2.2GB，之后走本地缓存）
+python eval/run.py
+python eval/run.py --name m2-hybrid-bge-rerank
 
 # 6) 查 chunk id
 python eval/run.py --search "PagedAttention"
@@ -79,9 +81,10 @@ python eval/run.py --retriever vector --search "分块预填充"
 $env:OPENAI_API_KEY = "sk-..."
 $env:OPENAI_BASE_URL = "https://your-endpoint/v1"
 $env:MODEL_NAME = "your-model"
-python eval/run.py --answer api --judge api --name m0-bm25-baseline
+python eval/run.py --retriever bm25 --rerank none --answer api --judge api --name m0-bm25-baseline
 ```
 
+不传 `--retriever` / `--rerank` 时默认用 M2 配置（hybrid + bge-reranker-v2-m3）。
 `--answer api` 生成答案并算字符 F1 / boundary 拒答率；`--judge api` 额外让模型评 0-5 分并判断是否编造。
 
 ## 下一步

@@ -1,14 +1,19 @@
-"""一键评测：检索（BM25 / 向量 / RRF 混合）+ 原样 prompt 生成 + 打分 + 历史对比。
+"""一键评测：检索（BM25 / 向量 / RRF 混合）+ rerank + 原样 prompt 生成 + 打分 + 历史对比。
+
+默认配置（直接运行即可，M2）：--retriever hybrid --rerank BAAI/bge-reranker-v2-m3 --topk 3
 
 常用命令：
-    # 1) 切完 chunk 后，找某关键词对应的 chunk id（用来填 questions.json 的 gold_chunk_ids）
+    # 1) 找某关键词对应的 chunk id（用来填 questions.json 的 gold_chunk_ids）
     python eval/run.py --search "PagedAttention"
-    python eval/run.py --retriever vector --search "前缀缓存"
+    python eval/run.py --retriever bm25 --rerank none --search "前缀缓存"
 
-    # 2) 只跑检索评测（不需要 API key）
-    python eval/run.py --retriever bm25 --answer none --name m0-bm25-retrieval
+    # 2) 默认 M2 检索评测（Hit@3 = 0.6000）
+    python eval/run.py
 
-    # 3) 跑完整基线：BM25 + 原样 prompt 生成 + 字符 F1 打分（需要 OpenAI 兼容 API）
+    # 3) 只跑 BM25 基线
+    python eval/run.py --retriever bm25 --rerank none --name m0-bm25-baseline
+
+    # 4) 跑完整基线：BM25 + 原样 prompt 生成 + 字符 F1 打分（需要 OpenAI 兼容 API）
     set OPENAI_API_KEY=...
     set OPENAI_BASE_URL=https://.../v1
     set MODEL_NAME=...
@@ -352,13 +357,24 @@ def run_eval(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--search", default=None, help="先搜 chunk：打印关键词命中的 chunk id")
-    ap.add_argument("--retriever", default="bm25", choices=["bm25", "vector", "hybrid"])
-    ap.add_argument("--rerank", default=None, help="cross-encoder 重排模型名，如 BAAI/bge-reranker-v2-m3；不填则不重排")
+    ap.add_argument(
+        "--retriever",
+        default="hybrid",
+        choices=["bm25", "vector", "hybrid"],
+        help="默认 hybrid（M2 配置）；只跑 BM25 基线用 --retriever bm25",
+    )
+    ap.add_argument(
+        "--rerank",
+        default="BAAI/bge-reranker-v2-m3",
+        help="cross-encoder 重排模型名；默认 BAAI/bge-reranker-v2-m3，传 none 关闭重排",
+    )
     ap.add_argument("--topk", type=int, default=3)
     ap.add_argument("--answer", default="none", choices=["none", "api"])
     ap.add_argument("--judge", default="none", choices=["none", "api"])
     ap.add_argument("--name", default=None)
     args = ap.parse_args()
+    if args.rerank and args.rerank.lower() == "none":
+        args.rerank = None
 
     chunks = load_chunks()
     if args.search:
