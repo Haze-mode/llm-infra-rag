@@ -3,6 +3,9 @@ corpus/raw/
 corpus/chunks.jsonl
 corpus/embeddings*
 
+# 检索缓存（派生数据，可删可重算）
+eval/retrieval_cache.json
+
 # Python
 __pycache__/
 *.pyc

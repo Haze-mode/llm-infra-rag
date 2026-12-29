@@ -16,7 +16,8 @@ llm-infra-rag/
 │   ├── questions.json     # 50 题评测集（fact 25 / compare 15 / boundary 10）
 │   ├── config.json        # 默认评测配置（retriever / rerank / topk / answer / judge）
 │   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 rerank/生成/判分 + 历史对比
-│   └── history.jsonl      # 每次评测结果（自动追加）
+│   ├── history.jsonl      # 每次评测结果（自动追加）
+│   └── retrieval_cache.json  # 检索结果缓存（.gitignore，删掉可强制重算）
 ├── corpus/                # 语料与向量（.gitignore，不入库）
 └── requirements.txt
 ```
@@ -51,6 +52,8 @@ python eval/run.py --name m2-hybrid-bge-rerank
 python eval/run.py --search "PagedAttention"
 python eval/run.py --retriever vector --search "分块预填充"
 ```
+
+检索结果会缓存到 `eval/retrieval_cache.json`（不入库）：CPU 上 rerank 每题约 1 分钟，同一配置第一次跑 50 题要慢慢算完，之后重复运行（包括只改 `--answer` / `--judge`）直接读缓存，秒出。删掉该缓存文件可强制重算。
 
 ## 评测集
 

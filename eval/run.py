@@ -2,6 +2,8 @@
 
 默认配置放在 eval/config.json（当前 M2：retriever=hybrid, rerank=BAAI/bge-reranker-v2-m3, topk=3），
 优先级：命令行参数 > eval/config.json > 代码里的 DEFAULT_CONFIG。
+检索结果缓存在 eval/retrieval_cache.json：同一配置 + 同一问题只算一次，首次慢、之后秒出；
+删掉该文件（或首次计算时 Ctrl+C）可强制重算。
 
 常用命令：
     # 1) 找某关键词对应的 chunk id（用来填 questions.json 的 gold_chunk_ids）
@@ -34,6 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHUNKS_PATH = ROOT / "corpus" / "chunks.jsonl"
 QUESTIONS_PATH = ROOT / "eval" / "questions.json"
 HISTORY_PATH = ROOT / "eval" / "history.jsonl"
+RETRIEVAL_CACHE_PATH = ROOT / "eval" / "retrieval_cache.json"
 
 ABSTAIN_WORDS = ("不知道", "未提及", "没有提到", "无法回答", "无法确定", "没有提及", "不清楚")
 
@@ -138,7 +141,10 @@ def load_vector_store(chunks):
             f"向量数({emb.shape[0]})和 chunk 数({len(chunks)})不一致，重新运行 python scripts/embed.py"
         )
     model_name = meta.get("model", DEFAULT_EMBED_MODEL)
-    model = SentenceTransformer(model_name)
+    try:
+        model = SentenceTransformer(model_name, local_files_only=True)
+    except Exception:  # 本地没有缓存才联网下载
+        model = SentenceTransformer(model_name)
     return model, emb, model_name
 
 
@@ -159,7 +165,10 @@ def rrf_fuse(rankings, topk: int, k: int = RRF_K):
 def load_reranker(model_name: str):
     os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
     from sentence_transformers import CrossEncoder
-    return CrossEncoder(model_name, max_length=512)
+    try:
+        return CrossEncoder(model_name, max_length=512, local_files_only=True)
+    except Exception:  # 本地没有缓存才联网下载
+        return CrossEncoder(model_name, max_length=512)
 
 
 class Retriever:
@@ -195,6 +204,78 @@ class Retriever:
             ranked = sorted(zip(pool, scores), key=lambda x: x[1], reverse=True)[:topk]
             order = [i for i, _ in ranked]
         return [self.chunks[i] for i in order]
+
+
+# ---------- 检索缓存 ----------
+
+class RetrievalCache:
+    """检索结果落盘缓存：同一配置 + 同一问题只算一次，之后秒出。
+
+    语料（chunks.jsonl）、向量模型、rerank pool 任一变化时缓存整体失效重算。
+    """
+
+    def __init__(self):
+        self.meta = {"version": 1, "rerank_pool": Retriever.RERANK_POOL}
+        st = CHUNKS_PATH.stat()
+        self.meta["chunks_size"] = st.st_size
+        self.meta["chunks_mtime"] = int(st.st_mtime)
+        if EMBEDDINGS_META_PATH.exists():
+            self.meta["embed_model"] = json.loads(EMBEDDINGS_META_PATH.read_text(encoding="utf-8")).get("model", "")
+        self.entries = {}
+        if RETRIEVAL_CACHE_PATH.exists():
+            try:
+                data = json.loads(RETRIEVAL_CACHE_PATH.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                data = {}
+            if data.get("meta") == self.meta:
+                self.entries = data.get("entries", {})
+
+    @staticmethod
+    def _key(retriever, rerank, topk, query):
+        return f"{retriever}|{rerank or 'none'}|{topk}|{query}"
+
+    def get(self, retriever, rerank, topk, query):
+        return self.entries.get(self._key(retriever, rerank, topk, query))
+
+    def put(self, retriever, rerank, topk, query, ids):
+        # 写前先合并磁盘上的最新内容，避免两个进程同时跑时互相覆盖
+        merged = {}
+        if RETRIEVAL_CACHE_PATH.exists():
+            try:
+                data = json.loads(RETRIEVAL_CACHE_PATH.read_text(encoding="utf-8"))
+                if data.get("meta") == self.meta:
+                    merged = data.get("entries", {})
+            except json.JSONDecodeError:
+                pass
+        merged.update(self.entries)
+        merged[self._key(retriever, rerank, topk, query)] = ids
+        self.entries = merged
+        RETRIEVAL_CACHE_PATH.write_text(
+            json.dumps({"meta": self.meta, "entries": merged}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+
+class Searcher:
+    """先查检索缓存，未命中才真正构建 Retriever 计算（模型也是按需才加载）。"""
+
+    def __init__(self, retriever_name: str, chunks, rerank_model: Optional[str] = None):
+        self.retriever_name = retriever_name
+        self.chunks = chunks
+        self.rerank_model = rerank_model
+        self.by_id = {c["id"]: c for c in chunks}
+        self.cache = RetrievalCache()
+        self._retriever = None
+
+    def search(self, query: str, topk: int):
+        ids = self.cache.get(self.retriever_name, self.rerank_model, topk, query)
+        if ids is None:
+            if self._retriever is None:
+                self._retriever = Retriever(self.retriever_name, self.chunks, self.rerank_model)
+            print(f"  [检索计算中（缓存未命中，较慢）] {query[:36]}", file=sys.stderr)
+            ids = [c["id"] for c in self._retriever.search(query, topk)]
+            self.cache.put(self.retriever_name, self.rerank_model, topk, query, ids)
+        return [self.by_id[i] for i in ids]
 
 
 # ---------- 生成：原样 prompt ----------
@@ -267,8 +348,8 @@ def judge_answer(client, model, question, gold, pred) -> Optional[dict]:
 
 # ---------- 主流程 ----------
 
-def cmd_search(retriever: Retriever, keyword: str, topk: int):
-    hits = retriever.search(keyword, topk)
+def cmd_search(searcher: Searcher, keyword: str, topk: int):
+    hits = searcher.search(keyword, topk)
     for c in hits:
         snippet = re.sub(r"\s+", " ", c["text"])[:160]
         print(f"- {c['id']}\n    {c['title']}\n    {snippet}...")
@@ -277,7 +358,7 @@ def cmd_search(retriever: Retriever, keyword: str, topk: int):
 def run_eval(args):
     chunks = load_chunks()
     questions = load_questions()
-    retriever = Retriever(args.retriever, chunks, args.rerank)
+    searcher = Searcher(args.retriever, chunks, args.rerank)
 
     client = model = None
     if args.answer == "api" or args.judge == "api":
@@ -295,7 +376,7 @@ def run_eval(args):
         qid = q.get("id", "?")
         qtype = q.get("type", "fact")
         question = q["question"]
-        retrieved = retriever.search(question, args.topk)
+        retrieved = searcher.search(question, args.topk)
         ret_ids = [c["id"] for c in retrieved]
 
         line = f"[{qid}] {qtype} | 检索: " + ", ".join(ret_ids)
@@ -411,7 +492,7 @@ def main():
 
     chunks = load_chunks()
     if args.search:
-        cmd_search(Retriever(args.retriever, chunks, args.rerank), args.search, args.topk)
+        cmd_search(Searcher(args.retriever, chunks, args.rerank), args.search, args.topk)
         return
     run_eval(args)
 
