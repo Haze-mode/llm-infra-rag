@@ -33,6 +33,8 @@ from pathlib import Path
 from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(errors="replace")  # 管道/重定向时 GBK 控制台遇到特殊字符不崩
 CHUNKS_PATH = ROOT / "corpus" / "chunks.jsonl"
 QUESTIONS_PATH = ROOT / "eval" / "questions.json"
 HISTORY_PATH = ROOT / "eval" / "history.jsonl"
@@ -386,9 +388,9 @@ def run_eval(args):
             hit_total += 1
             if any(g in ret_ids for g in gold_ids):
                 hit_ok += 1
-                line += " | Hit@K: ✅"
+                line += " | Hit@K: 命中"
             else:
-                line += " | Hit@K: ❌"
+                line += " | Hit@K: 未命中"
 
         if args.answer == "api":
             pred = call_llm(client, model, SYSTEM_PROMPT, build_prompt(question, retrieved))
@@ -396,9 +398,9 @@ def run_eval(args):
                 boundary_total += 1
                 if any(w in pred for w in ABSTAIN_WORDS):
                     boundary_ok += 1
-                    line += " | 拒答: ✅"
+                    line += " | 拒答: 通过"
                 else:
-                    line += " | 拒答: ❌"
+                    line += " | 拒答: 未拒答"
             elif q.get("gold_answer"):
                 f1 = char_f1(pred, q["gold_answer"])
                 f1_scores.append(f1)

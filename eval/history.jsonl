@@ -14,3 +14,5 @@
 {"ts": "2026-12-29T16:10:23", "name": "bm25-top3-none", "retriever": "bm25", "rerank": "none", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.325}
 {"ts": "2026-12-29T16:50:47", "name": "m2-hybrid-bge-rerank", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.6}
 {"ts": "2026-12-29T16:58:13", "name": "bm25-top3-none", "retriever": "bm25", "rerank": "none", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.325}
+{"ts": "2026-12-29T17:49:20", "name": "hybrid-top3-none", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.6}
+{"ts": "2026-12-29T17:59:01", "name": "hybrid-top3-none", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.6}
