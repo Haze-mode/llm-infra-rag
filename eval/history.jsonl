@@ -1,0 +1,7 @@
+{"ts": "2026-12-25T00:54:18", "name": "bm25-top3-none", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.0}
+{"ts": "2026-12-28T19:18:08", "name": "bm25-top3-none", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.0}
+{"ts": "2026-12-28T20:51:46", "name": "m0-bm25-baseline", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.0}
+{"ts": "2026-12-28T20:53:25", "name": "bm25-top3-none", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.0}
+{"ts": "2026-12-28T21:17:20", "name": "m0-bm25-baseline", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.0}
+{"ts": "2026-12-28T21:47:43", "name": "m0-bm25-baseline", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.325}
+{"ts": "2026-12-28T21:51:06", "name": "bm25-top3-none", "retriever": "bm25", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.325}

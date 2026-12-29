@@ -1,0 +1,287 @@
+"""一键评测：检索（BM25 基线）+ 原样 prompt 生成 + 打分 + 历史对比。
+
+常用命令：
+    # 1) 切完 chunk 后，找某关键词对应的 chunk id（用来填 questions.json 的 gold_chunk_ids）
+    python eval/run.py --search "PagedAttention"
+
+    # 2) 只跑检索基线（不需要 API key）
+    python eval/run.py --answer none --name m0-bm25-retrieval
+
+    # 3) 跑完整基线：BM25 + 原样 prompt 生成 + 字符 F1 打分（需要 OpenAI 兼容 API）
+    set OPENAI_API_KEY=...
+    set OPENAI_BASE_URL=https://.../v1
+    set MODEL_NAME=...
+    python eval/run.py --answer api --name m0-bm25-baseline
+"""
+import argparse
+import json
+import os
+import re
+import sys
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+ROOT = Path(__file__).resolve().parent.parent
+CHUNKS_PATH = ROOT / "corpus" / "chunks.jsonl"
+QUESTIONS_PATH = ROOT / "eval" / "questions.json"
+HISTORY_PATH = ROOT / "eval" / "history.jsonl"
+
+ABSTAIN_WORDS = ("不知道", "未提及", "没有提到", "无法回答", "无法确定", "没有提及", "不清楚")
+
+SYSTEM_PROMPT = (
+    "你是一个严谨的技术问答助手。只能根据下面提供的资料回答问题，用中文作答。"
+    "如果资料里找不到答案，直接回答「不知道」，不要编造。"
+)
+
+
+# ---------- 基础 IO ----------
+
+def load_chunks():
+    if not CHUNKS_PATH.exists():
+        raise SystemExit("找不到 corpus/chunks.jsonl，先运行 python scripts/chunk.py")
+    chunks = []
+    with CHUNKS_PATH.open(encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                chunks.append(json.loads(line))
+    return chunks
+
+
+def load_questions():
+    if not QUESTIONS_PATH.exists():
+        raise SystemExit("找不到 eval/questions.json")
+    with QUESTIONS_PATH.open(encoding="utf-8") as f:
+        data = json.load(f)
+    return data["questions"] if isinstance(data, dict) else data
+
+
+# ---------- 检索：BM25 基线 ----------
+
+def tokenize(text: str):
+    import jieba
+    jieba.setLogLevel(60)
+    return [w.lower() for w in jieba.cut(text) if re.search(r"[0-9A-Za-z一-鿿]", w)]
+
+
+def build_bm25(chunks):
+    from rank_bm25 import BM25Okapi
+    corpus = [tokenize(c["title"] + "\n" + c["text"]) for c in chunks]
+    return BM25Okapi(corpus)
+
+
+def bm25_search(bm25, chunks, query: str, topk: int):
+    scores = bm25.get_scores(tokenize(query))
+    order = sorted(range(len(chunks)), key=lambda i: scores[i], reverse=True)[:topk]
+    return [chunks[i] for i in order]
+
+
+# ---------- 生成：原样 prompt ----------
+
+def get_llm():
+    from openai import OpenAI
+    api_key = os.environ.get("OPENAI_API_KEY")
+    base_url = os.environ.get("OPENAI_BASE_URL")
+    model = os.environ.get("MODEL_NAME")
+    missing = [k for k, v in {"OPENAI_API_KEY": api_key, "OPENAI_BASE_URL": base_url, "MODEL_NAME": model}.items() if not v]
+    if missing:
+        raise SystemExit(f"缺少环境变量：{', '.join(missing)}（PowerShell 用 $env:OPENAI_API_KEY='...' 设置）")
+    client = OpenAI(api_key=api_key, base_url=base_url)
+    return client, model
+
+
+def call_llm(client, model, system, user, temperature=0.0):
+    for attempt in range(2):
+        try:
+            r = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                temperature=temperature,
+            )
+            return (r.choices[0].message.content or "").strip()
+        except Exception as e:  # noqa: BLE001
+            if attempt == 1:
+                raise
+            print(f"  [重试] {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def build_prompt(question: str, retrieved):
+    docs = "\n".join(f"[{i + 1}] {c['title']}\n{c['text']}" for i, c in enumerate(retrieved))
+    return f"资料：\n{docs}\n\n问题：{question}"
+
+
+# ---------- 打分 ----------
+
+def char_f1(pred: str, gold: str) -> float:
+    p = Counter(c for c in re.sub(r"\s", "", pred))
+    g = Counter(c for c in re.sub(r"\s", "", gold))
+    common = sum((p & g).values())
+    if not common:
+        return 0.0
+    precision = common / max(1, sum(p.values()))
+    recall = common / max(1, sum(g.values()))
+    return 2 * precision * recall / (precision + recall)
+
+
+JUDGE_PROMPT = (
+    "你是严格的答案评审。给你问题、标准答案、模型回答，请输出 JSON（不要其它文字）：\n"
+    '{"score": 0到5的整数, "hallucination": true或false}\n'
+    "score：5=完全正确且完整，3=部分正确，0=完全错误；\n"
+    "hallucination：回答里是否出现标准答案之外的具体事实/数字/结论（编造= true）。"
+)
+
+
+def judge_answer(client, model, question, gold, pred) -> Optional[dict]:
+    user = f"问题：{question}\n标准答案：{gold}\n模型回答：{pred}"
+    try:
+        out = call_llm(client, model, JUDGE_PROMPT, user)
+        m = re.search(r"\{.*\}", out, re.S)
+        if not m:
+            return None
+        return json.loads(m.group(0))
+    except Exception as e:  # noqa: BLE001
+        print(f"  [judge 失败] {e}", file=sys.stderr)
+        return None
+
+
+# ---------- 主流程 ----------
+
+def cmd_search(chunks, keyword: str, topk: int):
+    bm25 = build_bm25(chunks)
+    hits = bm25_search(bm25, chunks, keyword, topk)
+    for c in hits:
+        snippet = re.sub(r"\s+", " ", c["text"])[:160]
+        print(f"- {c['id']}\n    {c['title']}\n    {snippet}...")
+
+
+def run_eval(args):
+    chunks = load_chunks()
+    questions = load_questions()
+    bm25 = build_bm25(chunks)
+
+    client = model = None
+    if args.answer == "api" or args.judge == "api":
+        client, model = get_llm()
+
+    hit_total = hit_ok = 0
+    boundary_total = boundary_ok = 0
+    f1_scores, judge_scores = [], []
+    halluc = judged = 0
+
+    print(f"配置：retriever={args.retriever} topk={args.topk} answer={args.answer} judge={args.judge}")
+    print(f"评测题：{len(questions)} 道\n")
+
+    for q in questions:
+        qid = q.get("id", "?")
+        qtype = q.get("type", "fact")
+        question = q["question"]
+        retrieved = bm25_search(bm25, chunks, question, args.topk)
+        ret_ids = [c["id"] for c in retrieved]
+
+        line = f"[{qid}] {qtype} | 检索: " + ", ".join(ret_ids)
+        gold_ids = q.get("gold_chunk_ids") or []
+
+        if qtype != "boundary":
+            hit_total += 1
+            if any(g in ret_ids for g in gold_ids):
+                hit_ok += 1
+                line += " | Hit@K: ✅"
+            else:
+                line += " | Hit@K: ❌"
+
+        if args.answer == "api":
+            pred = call_llm(client, model, SYSTEM_PROMPT, build_prompt(question, retrieved))
+            if qtype == "boundary":
+                boundary_total += 1
+                if any(w in pred for w in ABSTAIN_WORDS):
+                    boundary_ok += 1
+                    line += " | 拒答: ✅"
+                else:
+                    line += " | 拒答: ❌"
+            elif q.get("gold_answer"):
+                f1 = char_f1(pred, q["gold_answer"])
+                f1_scores.append(f1)
+                line += f" | F1: {f1:.2f}"
+
+            if args.judge == "api" and q.get("gold_answer") and qtype != "boundary":
+                j = judge_answer(client, model, question, q["gold_answer"], pred)
+                if j:
+                    judged += 1
+                    if isinstance(j.get("score"), (int, float)):
+                        judge_scores.append(float(j["score"]))
+                    if j.get("hallucination"):
+                        halluc += 1
+                    line += f" | judge: {j.get('score')} 编造:{j.get('hallucination')}"
+        print(line)
+
+    record = {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        "name": args.name or f"{args.retriever}-top{args.topk}-{args.answer}",
+        "retriever": args.retriever,
+        "topk": args.topk,
+        "answer": args.answer,
+        "judge": args.judge,
+    }
+    if hit_total:
+        record["hit_at_k"] = round(hit_ok / hit_total, 4)
+    if f1_scores:
+        record["answer_f1"] = round(sum(f1_scores) / len(f1_scores), 4)
+    if boundary_total:
+        record["boundary_ok_rate"] = round(boundary_ok / boundary_total, 4)
+    if judged:
+        record["judge_score"] = round(sum(judge_scores) / len(judge_scores), 3)
+        record["hallucination_rate"] = round(halluc / judged, 4)
+
+    # 与上一次对比
+    prev = None
+    if HISTORY_PATH.exists():
+        lines = [l for l in HISTORY_PATH.read_text(encoding="utf-8").splitlines() if l.strip()]
+        if lines:
+            prev = json.loads(lines[-1])
+
+    HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with HISTORY_PATH.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    print("\n" + "=" * 52)
+    print(f"{'指标':<20}{'上次':>12}{'本次':>12}{'变化':>10}")
+    print("-" * 52)
+    for key, label in (
+        ("hit_at_k", f"Hit@{args.topk}"),
+        ("answer_f1", "答案 F1"),
+        ("boundary_ok_rate", "边界拒答率"),
+        ("judge_score", "judge 均分"),
+        ("hallucination_rate", "编造率"),
+    ):
+        if key not in record:
+            continue
+        cur = record[key]
+        if prev and key in prev:
+            delta = cur - prev[key]
+            print(f"{label:<20}{prev[key]:>12.4f}{cur:>12.4f}{delta:>+10.4f}")
+        else:
+            print(f"{label:<20}{'-':>12}{cur:>12.4f}{'-':>10}")
+    print(f"\n已追加到 eval/history.jsonl（共 {sum(1 for _ in HISTORY_PATH.open(encoding='utf-8'))} 条）")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--search", default=None, help="先搜 chunk：打印关键词命中的 chunk id")
+    ap.add_argument("--retriever", default="bm25", choices=["bm25"])
+    ap.add_argument("--topk", type=int, default=3)
+    ap.add_argument("--answer", default="none", choices=["none", "api"])
+    ap.add_argument("--judge", default="none", choices=["none", "api"])
+    ap.add_argument("--name", default=None)
+    args = ap.parse_args()
+
+    chunks = load_chunks()
+    if args.search:
+        cmd_search(chunks, args.search, args.topk)
+        return
+    run_eval(args)
+
+
+if __name__ == "__main__":
+    main()
