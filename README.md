@@ -4,6 +4,8 @@
 
 当前进度：**M2 rerank 已完成**（BM25 + E5 向量 RRF + bge-reranker-v2-m3，Hit@3 = 0.6000）；下一步生成评测（M3）与 demo（M4）。
 
+完整实验记录（博客初稿）：[docs/blog.md](docs/blog.md)
+
 ## 目录
 
 ```
@@ -19,6 +21,8 @@ llm-infra-rag/
 │   ├── history.jsonl      # 每次评测结果（自动追加）
 │   └── retrieval_cache.json  # 检索结果缓存（.gitignore，删掉可强制重算）
 ├── corpus/                # 语料与向量（.gitignore，不入库）
+├── docs/
+│   └── blog.md            # 博客初稿：从 BM25 到 Rerank 的实验记录
 └── requirements.txt
 ```
 
