@@ -27,7 +27,7 @@ import json
 import os
 import re
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(errors="replace")  # 管道/重定向时 GBK 控制台遇到特殊字符不崩
 CHUNKS_PATH = ROOT / "corpus" / "chunks.jsonl"
+PARENTS_PATH = ROOT / "corpus" / "parents.jsonl"
 QUESTIONS_PATH = ROOT / "eval" / "questions.json"
 HISTORY_PATH = ROOT / "eval" / "history.jsonl"
 RETRIEVAL_CACHE_PATH = ROOT / "eval" / "retrieval_cache.json"
@@ -309,9 +310,83 @@ def call_llm(client, model, system, user, temperature=0.0):
             print(f"  [重试] {type(e).__name__}: {e}", file=sys.stderr)
 
 
+PARENT_MAX_CHARS = 5000
+CONTEXT_MAX_CHARS = 8000
+_PARENTS = None
+_PARENT_CHUNKS = None
+
+
+def load_parents():
+    global _PARENTS
+    if _PARENTS is None:
+        _PARENTS = {}
+        if PARENTS_PATH.exists():
+            with PARENTS_PATH.open(encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        p = json.loads(line)
+                        _PARENTS[p["id"]] = p
+    return _PARENTS
+
+
+def parent_chunks():
+    global _PARENT_CHUNKS
+    if _PARENT_CHUNKS is None:
+        _PARENT_CHUNKS = defaultdict(list)
+        for c in load_chunks():
+            if c.get("parent"):
+                _PARENT_CHUNKS[c["parent"]].append(c)
+    return _PARENT_CHUNKS
+
+
+def chunk_window(hit, siblings):
+    """父节过长时退回：命中 chunk + 同父节相邻 chunk，拼到 PARENT_MAX_CHARS 为止。"""
+    try:
+        pos = next(i for i, c in enumerate(siblings) if c["id"] == hit["id"])
+    except StopIteration:
+        return hit["text"][:PARENT_MAX_CHARS]
+    lo = hi = pos
+    total = len(siblings[pos]["text"])
+    while True:
+        grew = False
+        if hi + 1 < len(siblings) and total + len(siblings[hi + 1]["text"]) <= PARENT_MAX_CHARS:
+            hi += 1
+            total += len(siblings[hi]["text"])
+            grew = True
+        if lo - 1 >= 0 and total + len(siblings[lo - 1]["text"]) <= PARENT_MAX_CHARS:
+            lo -= 1
+            total += len(siblings[lo]["text"])
+            grew = True
+        if not grew:
+            break
+    return "\n\n".join(c["text"] for c in siblings[lo:hi + 1])[:PARENT_MAX_CHARS]
+
+
 def build_prompt(question: str, retrieved):
-    docs = "\n".join(f"[{i + 1}] {c['title']}\n{c['text']}" for i, c in enumerate(retrieved))
-    return f"资料：\n{docs}\n\n问题：{question}"
+    parents = load_parents()
+    sibs = parent_chunks()
+    seen = set()
+    docs = []
+    total = 0
+    for c in retrieved:
+        pid = c.get("parent")
+        if pid and pid in seen:
+            continue
+        parent = parents.get(pid) if pid else None
+        if parent:
+            seen.add(pid)
+            title = parent.get("title") or c["title"]
+            text = parent["text"]
+            if len(text) > PARENT_MAX_CHARS:
+                text = chunk_window(c, sibs.get(pid, []))
+        else:
+            title, text = c["title"], c["text"]
+        if total and total + len(text) > CONTEXT_MAX_CHARS:
+            break
+        docs.append(f"[{len(docs) + 1}] {title}\n{text}")
+        total += len(text)
+    return f"资料：\n" + "\n".join(docs) + f"\n\n问题：{question}"
 
 
 # ---------- 打分 ----------

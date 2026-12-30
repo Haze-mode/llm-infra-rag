@@ -12,7 +12,7 @@
 llm-infra-rag/
 ├── scripts/
 │   ├── fetch_corpus.py    # 浅克隆 vLLM/SGLang 仓库，只取 docs/
-│   ├── chunk.py           # md/mdx -> chunk（corpus/chunks.jsonl）
+│   ├── chunk.py           # 结构感知切分：md/mdx -> chunk（chunks.jsonl）+ 父节（parents.jsonl）
 │   └── embed.py           # chunk 向量化（corpus/embeddings.npy）
 ├── eval/
 │   ├── questions.json     # 50 题评测集（fact 25 / compare 15 / boundary 10）
@@ -20,7 +20,7 @@ llm-infra-rag/
 │   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 rerank/生成/判分 + 历史对比
 │   ├── history.jsonl      # 每次评测结果（自动追加）
 │   └── retrieval_cache.json  # 检索结果缓存（.gitignore，删掉可强制重算）
-├── corpus/                # 语料与向量（.gitignore，不入库）
+├── corpus/                # 语料、chunk、父节与向量（.gitignore，不入库）
 ├── docs/
 │   └── blog.md            # 博客初稿：从 BM25 到 Rerank 的实验记录
 └── requirements.txt
@@ -36,7 +36,7 @@ pip install -r requirements.txt
 # 1) 抓语料（浅克隆两个仓库，只取 docs/）
 python scripts/fetch_corpus.py
 
-# 2) 切 chunk：703 个文档 -> 17461 个 chunk（平均 397 字，单条上限 600）
+# 2) 切 chunk：703 个文档 -> 12449 个 chunk（平均 240 token，上限 400）+ 7493 个父节
 python scripts/chunk.py
 
 # 3) 只跑 BM25 检索基线（不需要 API key；--rerank none 关掉默认的 rerank）
@@ -58,6 +58,16 @@ python eval/run.py --retriever vector --search "分块预填充"
 ```
 
 检索结果会缓存到 `eval/retrieval_cache.json`（不入库）：CPU 上 rerank 每题约 1 分钟，同一配置第一次跑 50 题要慢慢算完，之后重复运行（包括只改 `--answer` / `--judge`）直接读缓存，秒出。删掉该缓存文件可强制重算。
+
+## 切分说明
+
+`scripts/chunk.py` 是结构感知切分器：
+
+- 逐行状态机识别 ``` / ~~~ 代码围栏，围栏内的 `#` 不当标题；块分 `code` / `table` / `para` 三类，代码块原样保留（本轮保留 6170 个），表格超长拆组时重复表头两行（保留 824 个）；
+- 长度按 embedding 模型（multilingual-e5-base）的 tokenizer 计，`--max-tokens` 默认 400、`--overlap-tokens` 默认 50、`--min-section-tokens` 默认 40；overlap 按完整句子/整词回退，不切在词中间；
+- 过小的小节（< 40 token）并入相邻同父标题的小节（本轮合并 548 次）；
+- 每条 chunk 带 `parent`（父节 id）与 `line`（原文起始行号），父节全文写入 `corpus/parents.jsonl`；
+- 小切检索、大切作答：Hit@K 仍按 chunk 算；`--answer api` 生成时 `build_prompt` 把命中的 chunk 展开成所属父节全文（同父节去重，父节超过 5000 字符时退回命中 chunk + 同父节相邻 chunk，资料总量上限 8000 字符）。
 
 ## 评测集
 

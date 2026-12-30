@@ -1,10 +1,8 @@
-# 语料原文不入库（版权/体积）
-corpus/raw/
-corpus/chunks.jsonl
-corpus/embeddings*
+# 语料与派生数据不入库（版权/体积，可重新生成）
+corpus/
 
 # 检索缓存（派生数据，可删可重算）
-eval/retrieval_cache.json
+eval/retrieval_cache*.json
 
 # Python
 __pycache__/

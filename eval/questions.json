@@ -5,14 +5,14 @@
       "type": "fact",
       "question": "vLLM 用什么机制管理 KV Cache 来减少显存碎片？",
       "gold_answer": "PagedAttention，把 KV Cache 分页管理，像操作系统虚拟内存分页一样减少显存碎片。",
-      "gold_chunk_ids": ["vllm/docs/README.md#2"]
+      "gold_chunk_ids": ["vllm/docs/README.md#1"]
     },
     {
       "id": "Q02",
       "type": "compare",
       "question": "SGLang 和 vLLM 分别适合什么场景？SGLang 的 RadixAttention 适合哪类负载？",
       "gold_answer": "vLLM 是通用生产默认、模型和硬件覆盖广；SGLang 用 RadixAttention 以基数树管理 KV Cache，适合多轮对话、RAG、Agent 工具链等前缀共享比例高的负载。",
-      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/llm-d.mdx#1", "sglang/docs/docs/advanced_features/hicache_design.mdx#9"]
+      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/llm-d.mdx#1", "sglang/docs/docs/advanced_features/hicache_design.mdx#6"]
     },
     {
       "id": "Q03",
@@ -40,7 +40,7 @@
       "type": "fact",
       "question": "vLLM 的 sleep mode 有哪些主要好处？",
       "gold_answer": "把模型权重卸载到 CPU 内存并丢弃 KV cache，最多释放 90% 以上的显存；唤醒后无需重新加载完整模型即可恢复推理；可通过 HTTP 端点或 Python API 控制休眠/唤醒；支持张量并行、流水线并行等分布式负载。",
-      "gold_chunk_ids": ["vllm/docs/features/sleep_mode.md#1"]
+      "gold_chunk_ids": ["vllm/docs/features/sleep_mode.md#0"]
     },
     {
       "id": "Q07",
@@ -82,21 +82,21 @@
       "type": "fact",
       "question": "vLLM 的结构化输出用请求里的哪个字段传约束？常见约束类型怎么映射？",
       "gold_answer": "用 structured_outputs 字段（或 Python 侧 StructuredOutputsParams），把原来的 guided_json/guided_regex/guided_choice/guided_grammar 等分别映射为 json、regex、choice、grammar（以及 whitespace_pattern、structural_tag 等）约束。",
-      "gold_chunk_ids": ["vllm/docs/features/structured_outputs.md#1"]
+      "gold_chunk_ids": ["vllm/docs/features/structured_outputs.md#0"]
     },
     {
       "id": "Q13",
       "type": "fact",
       "question": "按 vLLM 的并行部署指南，模型单卡放不下、但能放进单节点多卡时，应该先用哪种并行方式？",
       "gold_answer": "先用张量并行（tensor parallelism，TP），例如节点有 4 张 GPU 就设 tensor_parallel_size=4；单卡放得下则不需要分布式，跨多节点时再结合流水线并行。",
-      "gold_chunk_ids": ["vllm/docs/serving/parallelism_scaling.md#1"]
+      "gold_chunk_ids": ["vllm/docs/serving/parallelism_scaling.md#0"]
     },
     {
       "id": "Q14",
       "type": "fact",
       "question": "vLLM 用哪个指标看 KV cache 块的使用比例？请求成功数指标按什么区分？",
       "gold_answer": "vllm:kv_cache_usage_perc 表示 vLLM 已用 cache 块的百分比；vllm:request_success 按结束原因统计（生成 EOS token 或达到最大序列长度）。",
-      "gold_chunk_ids": ["vllm/docs/design/metrics.md#10"]
+      "gold_chunk_ids": ["vllm/docs/design/metrics.md#4"]
     },
     {
       "id": "Q15",
@@ -131,7 +131,7 @@
       "type": "fact",
       "question": "vLLM 在激活量化 kernel 不可用时默认怎么回退？代价是什么？",
       "gold_answer": "默认回退到仅量化权重的 kernel（Marlin、Humming、CPU W8A16 kernel 等），权重保持量化、激活用 16-bit 计算，即 W8A8 变成 W8A16、W4A4 变成 W4A16；不损失精度，但不再是原来请求的量化方案。",
-      "gold_chunk_ids": ["vllm/docs/features/quantization/README.md#10"]
+      "gold_chunk_ids": ["vllm/docs/features/quantization/README.md#5"]
     },
     {
       "id": "Q20",
@@ -145,7 +145,7 @@
       "type": "fact",
       "question": "在 RadixAttention 的 RadixTree 里，一个节点和一条从根到叶的路径分别代表什么？",
       "gold_answer": "每个节点对应 GPU 内存中一段连续 token 的 KV cache；从根节点到叶节点的一条路径代表一个请求的前缀；多个请求共享前缀时可以复用同样的节点，避免重复存储。",
-      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/hicache_design.mdx#9"]
+      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/hicache_design.mdx#6"]
     },
     {
       "id": "Q22",
@@ -166,7 +166,7 @@
       "type": "fact",
       "question": "SGLang 的 PD 分离用什么参数选择传输后端？默认值和可选值有哪些？",
       "gold_answer": "用 --disaggregation-transfer-backend 选择；默认是 mooncake，还可选 mooncake_tcp、nixl、mori、ascend。",
-      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/pd_disaggregation.mdx#2"]
+      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/pd_disaggregation.mdx#1"]
     },
     {
       "id": "Q25",
@@ -180,7 +180,7 @@
       "type": "fact",
       "question": "SGLang 的量化 KV cache 支持哪些格式？--kv-cache-dtype int8 有什么平台限制？",
       "gold_answer": "支持 FP8 格式，以及 Ascend NPU 上 DSA 模型的 INT8 格式；--kv-cache-dtype int8 在其他平台、非 DSA 模型和 arch35 NPU 上启动时会被拒绝（arch35 要用 fp8_e4m3），对 RoPE 宽度和 dtype 等也有额外限制。",
-      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/quantized_kv_cache.mdx#10"]
+      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/quantized_kv_cache.mdx#4"]
     },
     {
       "id": "Q27",
@@ -194,14 +194,14 @@
       "type": "fact",
       "question": "SGLang 中 DeepEP 和 Mooncake 后端的 EP token dispatch 有哪两种模式？分别适合什么场景？",
       "gold_answer": "normal 模式针对 prefill、追求高吞吐；low_latency 模式针对 decode、追求低延迟并兼容 CUDA Graph；MORI 后端目前只支持 normal 模式。",
-      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/expert_parallelism.mdx#6"]
+      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/expert_parallelism.mdx#3"]
     },
     {
       "id": "Q29",
       "type": "compare",
       "question": "vLLM 的 Automatic Prefix Caching 和 SGLang 的 RadixAttention 都做前缀复用，实现思路有什么区别？",
       "gold_answer": "vLLM APC 缓存已有查询的 KV cache，只复用 prompt 开头最长的连续完整块，每个块哈希覆盖其前全部 token，一处不同则后续块全部重算；SGLang RadixAttention 用 RadixTree 管理前缀 KV，每个节点对应 GPU 内存里一段连续 token 的 KV，根到叶路径是请求前缀，共享前缀复用同一节点，HiCache 还在其上扩展出 HiRadixTree。",
-      "gold_chunk_ids": ["vllm/docs/features/automatic_prefix_caching.md#0", "sglang/docs/docs/advanced_features/hicache_design.mdx#9"]
+      "gold_chunk_ids": ["vllm/docs/features/automatic_prefix_caching.md#0", "sglang/docs/docs/advanced_features/hicache_design.mdx#6"]
     },
     {
       "id": "Q30",
@@ -215,7 +215,7 @@
       "type": "compare",
       "question": "vLLM 的 disaggregated prefilling 和 SGLang 的 PD Disaggregation 各为什么要把 prefill 和 decode 拆开？SGLang 用什么参数选传输后端？",
       "gold_answer": "vLLM 拆分是为了分别调优 TTFT 和 ITL（给两个实例不同并行策略）并控制尾 ITL；SGLang 把计算密集的 prefill 和内存密集的 decode 分离、各自定制优化，传输引擎用 --disaggregation-transfer-backend 选择，默认 mooncake，可选 mooncake_tcp、nixl、mori、ascend。",
-      "gold_chunk_ids": ["vllm/docs/features/disagg_prefill.md#1", "sglang/docs/docs/advanced_features/pd_disaggregation.mdx#0", "sglang/docs/docs/advanced_features/pd_disaggregation.mdx#2"]
+      "gold_chunk_ids": ["vllm/docs/features/disagg_prefill.md#1", "sglang/docs/docs/advanced_features/pd_disaggregation.mdx#0", "sglang/docs/docs/advanced_features/pd_disaggregation.mdx#1"]
     },
     {
       "id": "Q32",
@@ -229,7 +229,7 @@
       "type": "compare",
       "question": "SGLang 的 speculative_num_draft_tokens 和 vLLM 的 num_speculative_tokens 在计数上有什么不同？",
       "gold_answer": "不同在于 SGLang 的 speculative_num_draft_tokens 包含 anchor row，而 vLLM 的 num_speculative_tokens 不包含；因此已发布的 block-16 checkpoint 用 16 而不是 15。",
-      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/speculative_decoding.mdx#74"]
+      "gold_chunk_ids": ["sglang/docs/docs/advanced_features/speculative_decoding.mdx#42"]
     },
     {
       "id": "Q34",
@@ -243,14 +243,14 @@
       "type": "compare",
       "question": "结构化输出方面，vLLM 和 SGLang 分别支持哪些约束形式和后端？",
       "gold_answer": "vLLM 在请求的 structured_outputs 字段（或 StructuredOutputsParams）里支持 json、regex、choice、grammar 等约束；SGLang 支持 JSON schema、正则和 EBNF 等，默认后端是 XGrammar，也可用 --grammar-backend outlines 或 llguidance 切换，官方建议用 XGrammar（性能更好）。",
-      "gold_chunk_ids": ["vllm/docs/features/structured_outputs.md#1", "sglang/docs/docs/advanced_features/structured_outputs.mdx#1", "sglang/docs/docs/advanced_features/structured_outputs.mdx#2"]
+      "gold_chunk_ids": ["vllm/docs/features/structured_outputs.md#0", "sglang/docs/docs/advanced_features/structured_outputs.mdx#0", "sglang/docs/docs/advanced_features/structured_outputs.mdx#1"]
     },
     {
       "id": "Q36",
       "type": "compare",
       "question": "KV cache 量化方面，vLLM 的 FP8 KV cache 和 SGLang 的量化 KV cache 各支持哪些格式和限制？",
       "gold_answer": "vLLM 支持 FP8 KV cache，有 per-tensor（每个 Q/K/V 张量一个 scale）和 per-attention-head（仅 Flash Attention 后端且需 llm-compressor 校准）两种粒度；SGLang 支持 FP8 格式，以及 Ascend NPU 上 DSA 模型的 INT8 格式，--kv-cache-dtype int8 在其他平台、非 DSA 模型和 arch35 NPU 上会被拒绝。",
-      "gold_chunk_ids": ["vllm/docs/features/quantization/quantized_kvcache.md#1", "sglang/docs/docs/advanced_features/quantized_kv_cache.mdx#10"]
+      "gold_chunk_ids": ["vllm/docs/features/quantization/quantized_kvcache.md#1", "sglang/docs/docs/advanced_features/quantized_kv_cache.mdx#4"]
     },
     {
       "id": "Q37",
@@ -264,7 +264,7 @@
       "type": "compare",
       "question": "MoE 的专家并行上，vLLM 和 SGLang 的文档分别侧重什么？SGLang 的 EP 后端有哪两种 token dispatch 模式？",
       "gold_answer": "vLLM 的 EP 把专家部署到不同 GPU 上，通常与数据并行（DP）搭配、配合 DP 更高效；SGLang 列出了多种 EP 后端，其中 DeepEP 和 Mooncake 支持 normal（prefill 高吞吐）和 low_latency（decode 低延迟、兼容 CUDA Graph）两种 token dispatch 模式，MORI 目前只支持 normal。",
-      "gold_chunk_ids": ["vllm/docs/serving/expert_parallel_deployment.md#0", "sglang/docs/docs/advanced_features/expert_parallelism.mdx#6"]
+      "gold_chunk_ids": ["vllm/docs/serving/expert_parallel_deployment.md#0", "sglang/docs/docs/advanced_features/expert_parallelism.mdx#3"]
     },
     {
       "id": "Q39",
@@ -278,7 +278,7 @@
       "type": "compare",
       "question": "vLLM 和 SGLang 如何暴露 Prometheus 指标？各举一个标志性指标。",
       "gold_answer": "vLLM 暴露 vllm: 前缀的指标，例如 vllm:kv_cache_usage_perc（已用 KV cache 块百分比）、vllm:request_prompt_tokens、vllm:request_success 等；SGLang 启动时加 --enable-metrics 开启 Prometheus 指标，例如 sglang:time_to_first_token_seconds 衡量请求创建到首个 token 的时间。",
-      "gold_chunk_ids": ["vllm/docs/design/metrics.md#10", "sglang/docs/docs/advanced_features/observability.mdx#0", "sglang/docs/docs/references/production_metrics.mdx#1"]
+      "gold_chunk_ids": ["vllm/docs/design/metrics.md#4", "sglang/docs/docs/advanced_features/observability.mdx#0", "sglang/docs/docs/references/production_metrics.mdx#1"]
     },
     {
       "id": "Q41",
@@ -292,7 +292,7 @@
       "type": "compare",
       "question": "量化方面，vLLM 在激活量化 kernel 不可用时怎么处理？SGLang 中 per-channel 量化模型如何显式指定 w8a8 内核？",
       "gold_answer": "vLLM 默认回退到仅量化权重的 kernel（Marlin、Humming、CPU W8A16 等），权重保持量化、激活用 16-bit 计算（W8A8 变 W8A16、W4A4 变 W4A16），不损失精度但不再是请求的方案；SGLang 中，如果模型是 per-channel 量化（INT8 或 FP8）加 per-token 动态量化激活，可加 --quantization w8a8_int8 或 w8a8_fp8 调用 sgl-kernel 里对应的 CUTLASS 内核，这会忽略 Hugging Face config 里的量化设置。",
-      "gold_chunk_ids": ["vllm/docs/features/quantization/README.md#10", "sglang/docs/docs/advanced_features/quantization.mdx#22"]
+      "gold_chunk_ids": ["vllm/docs/features/quantization/README.md#5", "sglang/docs/docs/advanced_features/quantization.mdx#10"]
     },
     {
       "id": "Q43",
