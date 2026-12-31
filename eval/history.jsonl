@@ -19,3 +19,4 @@
 {"ts": "2026-12-29T18:26:35", "name": "hybrid-top3-none", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.6}
 {"ts": "2026-12-29T18:27:11", "name": "hybrid-top3-none", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.6}
 {"ts": "2026-12-30T22:49:30", "name": "smoke-rechunk-bm25", "retriever": "bm25", "rerank": "none", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.125}
+{"ts": "2026-12-31T00:25:08", "name": "m2-rechunk-hybrid-rerank", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.7}
