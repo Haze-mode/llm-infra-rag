@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>读懂 llm-infra-rag · 本地讲解站</title>
+<style>
+  :root{
+    --paper:#F1F4F8;
+    --grid:rgba(88,118,158,.11);
+    --card:#FFFFFF;
+    --ink:#16243D;
+    --ink-2:#4C5D78;
+    --line:#BFCFE1;
+    --line-strong:#93A9C4;
+    --red:#BE382A;
+    --red-soft:#FBEAE6;
+    --blue:#2657B8;
+    --blue-soft:#E8EFFB;
+    --green:#1E7A52;
+    --green-soft:#E4F2EA;
+    --hl:#FFE27A;
+    --hl-soft:#FFF7D6;
+    --mono:"Cascadia Code",Consolas,"Courier New",monospace;
+    --serif:Georgia,"Source Han Serif SC","Noto Serif SC","Songti SC",SimSun,serif;
+    --sans:"Segoe UI","Microsoft YaHei","PingFang SC","Helvetica Neue",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:16.5px;
+    line-height:1.78;
+    background-color:var(--paper);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size:36px 36px;
+  }
+  ::selection{background:var(--hl);color:var(--ink)}
+  a{color:var(--blue);text-underline-offset:3px}
+  h1,h2,h3{font-family:var(--serif);font-weight:700;line-height:1.3;margin:0}
+  p{margin:.65em 0}
+  code,kbd{font-family:var(--mono);font-size:.86em;background:#E8EEF6;border:1px solid #CBD8E8;border-radius:3px;padding:1px 5px}
+  mark{background:linear-gradient(transparent 55%, var(--hl) 55%);color:inherit;padding:0 2px}
+  :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+  /* 顶栏 */
+  .bar{
+    position:sticky;top:0;z-index:30;
+    display:flex;align-items:center;justify-content:space-between;gap:18px;
+    padding:12px 26px;
+    background:rgba(241,244,248,.93);
+    border-bottom:1px solid var(--line);
+    backdrop-filter:blur(6px);
+  }
+  .brand{font-family:var(--mono);font-weight:700;font-size:14px;text-decoration:none;color:var(--ink);white-space:nowrap}
+  .brand span{color:var(--red);font-family:var(--sans);font-weight:700;margin-left:6px}
+  .bar nav{display:flex;gap:2px;overflow-x:auto;white-space:nowrap}
+  .bar nav a{
+    text-decoration:none;color:var(--ink-2);font-size:13.5px;
+    padding:4px 9px;border-radius:3px;
+  }
+  .bar nav a:hover{background:var(--blue-soft);color:var(--blue)}
+
+  main{max-width:1060px;margin:0 auto;padding:0 26px 80px}
+
+  /* 首屏 */
+  .hero{padding:64px 0 18px}
+  .hero .kicker{
+    display:inline-block;font-size:13px;color:var(--ink-2);
+    border:1px solid var(--line);background:var(--card);
+    padding:2px 10px;border-radius:3px;margin:0 0 22px;
+  }
+  .hero h1{font-size:clamp(32px,5vw,54px);letter-spacing:-.01em}
+  .hero .lede{max-width:44em;color:var(--ink-2);font-size:18px;margin-top:18px}
+  .stats{display:flex;flex-wrap:wrap;gap:0;margin-top:34px;border-top:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong)}
+  .stat{padding:14px 26px 12px 0;margin-right:26px;border-right:1px solid var(--line);min-width:120px}
+  .stat:last-child{border-right:none;margin-right:0;padding-right:0}
+  .stat b{display:block;font-family:var(--serif);font-size:30px;line-height:1.15}
+  .stat b .unit{font-size:15px;font-weight:400;color:var(--ink-2);margin-left:2px}
+  .stat span{font-size:13px;color:var(--ink-2)}
+  .stat.good b{color:var(--green)}
+
+  /* 章节骨架 */
+  section.chapter{margin-top:78px}
+  .chap-head{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+  .chap-num{font-family:var(--serif);font-size:19px;color:var(--red);border-bottom:2px solid var(--red);line-height:1.1}
+  .chap-head h2{font-size:clamp(24px,3.2vw,31px)}
+  .hang{color:var(--ink-2);max-width:46em;margin:0 0 18px}
+
+  .split{display:grid;grid-template-columns:minmax(0,1fr) 232px;gap:38px;align-items:start}
+  .annot{
+    font-size:14px;line-height:1.65;color:var(--red);
+    border-left:3px solid var(--red);padding:2px 0 2px 14px;
+    background:linear-gradient(90deg,var(--red-soft),transparent 90%);
+  }
+  .annot b{font-weight:700}
+  .annot p{margin:.4em 0}
+
+  /* 流水线 */
+  .pipeline-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px}
+  .step{
+    font:inherit;text-align:left;cursor:pointer;position:relative;
+    background:var(--card);border:1px solid var(--line);border-radius:4px;
+    padding:11px 54px 10px 12px;box-shadow:2px 2px 0 var(--line);
+    color:var(--ink);
+  }
+  .step:hover{border-color:var(--line-strong)}
+  .step .n{font-family:var(--serif);color:var(--red);font-size:13px;display:block}
+  .imp{position:absolute;top:9px;right:8px;font-size:10.5px;line-height:1;padding:3px 6px;border-radius:3px;font-weight:700}
+  .imp.hi{color:#fff;background:var(--red)}
+  .imp.mid{color:var(--blue);background:var(--blue-soft);border:1px solid #B9CDF0}
+  .imp.lo{color:var(--ink-2);background:#EEF2F7;border:1px solid var(--line);font-weight:400}
+  .step.key{box-shadow:2px 2px 0 var(--red)}
+  .legend{font-size:13px;color:var(--ink-2);margin:0 0 12px}
+  .legend b{color:var(--red)}
+  .legend i{font-style:normal;color:var(--blue)}
+  .step .name{display:block;font-weight:700;font-size:15px;margin-top:1px}
+  .step .meta{display:block;font-family:var(--mono);font-size:11.5px;color:var(--ink-2);margin-top:4px;line-height:1.5}
+  .step[aria-selected="true"]{
+    border-color:var(--ink);box-shadow:3px 3px 0 var(--ink);
+    background:linear-gradient(transparent 0,var(--hl-soft) 0);
+  }
+  .panel{
+    background:var(--card);border:1px solid var(--line);border-radius:4px;
+    box-shadow:3px 3px 0 var(--line);
+    padding:20px 24px 18px;margin-top:14px;
+  }
+  .panel[hidden]{display:none}
+  .panel h3{font-size:19px;margin-bottom:2px}
+  .panel .file{font-family:var(--mono);font-size:13px;color:var(--blue)}
+  .panel ul{margin:10px 0 0;padding-left:20px}
+  .panel li{margin:5px 0;max-width:56em}
+  .panel .cmd{margin-top:12px;font-family:var(--mono);font-size:13px;background:#F5F8FC;border:1px dashed var(--line);padding:8px 12px;display:inline-block;border-radius:3px}
+  .badge{display:inline-block;font-size:11.5px;font-family:var(--sans);padding:1px 8px;border-radius:10px;border:1px solid var(--line-strong);color:var(--ink-2);margin-left:8px;vertical-align:2px;background:#fff}
+  .badge.done{border-color:var(--green);color:var(--green);background:var(--green-soft)}
+  .badge.todo{border-color:#C99B3F;color:#8A6418;background:#FBF3DF}
+
+  /* 分段切换按钮 */
+  .seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:4px;overflow:hidden;background:#fff}
+  .seg button{
+    font:inherit;font-size:13.5px;padding:6px 14px;border:none;background:transparent;cursor:pointer;color:var(--ink-2);
+  }
+  .seg button + button{border-left:1px solid var(--line)}
+  .seg button[aria-pressed="true"]{background:var(--ink);color:#fff}
+
+  /* chunk / parent 演示 */
+  .demo{margin-top:14px}
+  .demo .cap{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0 8px;font-size:13.5px;color:var(--ink-2)}
+  .demo .cap b{font-family:var(--mono);font-weight:400;color:var(--ink)}
+  .docbox{
+    background:#F8FBFE;border:1px solid var(--line);border-radius:4px;
+    font-family:var(--mono);font-size:12.5px;line-height:1.62;
+    padding:14px 16px;max-height:300px;overflow:auto;white-space:pre-wrap;
+  }
+  .docbox .hl-part{background:var(--hl);padding:1px 0}
+  .docbox[hidden]{display:none}
+
+  /* 四件套 */
+  .kit{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:6px}
+  .kit .card{
+    background:var(--card);border:1px solid var(--line);border-radius:4px;
+    box-shadow:2px 2px 0 var(--line);padding:16px 18px 14px;
+  }
+  .kit .card h3{font-size:17.5px;display:flex;justify-content:space-between;align-items:baseline}
+  .kit .card h3 small{font-family:var(--mono);font-weight:400;font-size:11.5px;color:var(--ink-2)}
+  .kit .card p{font-size:14.5px;margin:.45em 0}
+  .kit .card .fx{font-family:var(--mono);font-size:12.5px;background:#F5F8FC;border:1px dashed var(--line);padding:5px 9px;margin-top:8px;border-radius:3px;color:var(--ink-2)}
+  .kit .card .num{margin-top:8px;font-size:13px;color:var(--ink-2)}
+  .kit .card .num b{color:var(--green);font-family:var(--serif);font-size:16px}
+
+  /* 图表 */
+  .chart{margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:3px 3px 0 var(--line);padding:20px 22px}
+  .bar-row{display:grid;grid-template-columns:250px minmax(0,1fr) 62px;gap:12px;align-items:center;margin:9px 0;font-size:13.5px}
+  .bar-row .lbl{color:var(--ink);line-height:1.35}
+  .bar-row .lbl small{display:block;color:var(--ink-2);font-size:11.5px;font-family:var(--mono)}
+  .bar-track{height:20px;background:#E5ECF4;border:1px solid var(--line);border-radius:2px;overflow:hidden}
+  .bar-fill{height:100%;width:0;background:var(--blue);transition:width .9s cubic-bezier(.2,.7,.2,1)}
+  .bar-row.go .bar-fill{width:var(--w)}
+  .bar-row .val{font-family:var(--mono);font-size:13px;text-align:right}
+  .bar-row.top .bar-fill{background:var(--green)}
+  .bar-row.top .val{color:var(--green);font-weight:700}
+  .bar-row.bad .bar-fill{background:var(--red)}
+  .bar-row.bad .val{color:var(--red)}
+  .chart .foot{font-size:12.5px;color:var(--ink-2);border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+
+  /* 指标定义 */
+  .defs{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:6px}
+  .defs .d{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:13px 15px}
+  .defs .d b{display:block;font-size:14.5px;margin-bottom:3px}
+  .defs .d span{font-size:13px;color:var(--ink-2);line-height:1.6;display:block}
+
+  /* 第 4 站：检索实例 */
+  .exq{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0 10px;padding:9px 12px;background:var(--hl-soft);border:1px solid var(--line);border-left:3px solid var(--red);border-radius:3px;font-size:14.5px}
+  .exq .qn{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--red)}
+  .exq .gid{margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}
+  .race{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 12px}
+  .lane{background:#FAFCFE;border:1px solid var(--line);border-radius:4px;padding:8px 8px 7px;text-align:center}
+  .lane .ln{display:block;font-size:12px;color:var(--ink-2);line-height:1.4}
+  .lane .lr{display:block;font-family:var(--serif);font-weight:700;font-size:27px;line-height:1.15;color:var(--ink)}
+  .lane .lr small{font-size:12px;font-family:var(--sans);font-weight:400;color:var(--ink-2)}
+  .lane .lc{display:block;font-size:11.5px;color:var(--ink-2)}
+  .lane.win{border-color:var(--green);background:var(--green-soft)}
+  .lane.win .lr{color:var(--green)}
+  .panel ol.flow4{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+  .panel .flow4 > li{position:relative;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:9px 12px 8px 42px;margin:0;max-width:none;font-size:14px}
+  .panel .flow4 > li .sn{position:absolute;left:13px;top:8px;font-family:var(--serif);font-weight:700;font-size:17px;color:var(--red);line-height:1.25}
+  .panel .flow4 > li .t{font-size:14.5px}
+  .panel .flow4 .tool{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);margin-left:6px}
+  .panel .flow4 p{font-size:14px;margin:.35em 0 0;max-width:52em}
+  .panel .note{font-size:13px;color:var(--ink-2);margin:10px 0 0;max-width:56em}
+
+  /* 坑演示 */
+  .pitfall-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
+  .pf-box{background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:2px 2px 0 var(--line);padding:16px 18px}
+  .pf-box h3{font-size:16.5px;margin-bottom:6px}
+  .pf-box .big{font-family:var(--serif);font-size:30px;line-height:1.2;color:var(--red)}
+  .pf-box.ok .big{color:var(--green)}
+  .pf-box p{font-size:13.5px;margin:.4em 0;color:var(--ink-2)}
+  .pf-box code{font-size:11.5px}
+  .pf-box[hidden]{display:none}
+
+  /* 代码地图 */
+  .table-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:3px 3px 0 var(--line);margin-top:6px}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{padding:10px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{font-size:12.5px;color:var(--ink-2);font-weight:600;background:#F6F9FC;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td code{font-size:12.5px}
+  td .fn{font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+
+  /* 自测 */
+  .quiz-q{background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:2px 2px 0 var(--line);padding:16px 18px 14px;margin:12px 0}
+  .quiz-q .q{font-weight:700;margin-bottom:8px}
+  .quiz-q .q .no{font-family:var(--serif);color:var(--red);margin-right:6px}
+  .opt{
+    display:block;width:100%;text-align:left;font:inherit;font-size:14.5px;
+    padding:8px 12px;margin:6px 0;border:1px solid var(--line);border-radius:3px;
+    background:#FAFCFE;cursor:pointer;color:var(--ink);
+  }
+  .opt:hover:not(:disabled){border-color:var(--line-strong)}
+  .opt:disabled{cursor:default}
+  .opt.correct{border-color:var(--green);background:var(--green-soft)}
+  .opt.wrong{border-color:var(--red);background:var(--red-soft)}
+  .explain{display:none;margin-top:8px;font-size:13.5px;color:var(--ink-2);border-left:2px solid var(--line-strong);padding-left:10px}
+  .explain.show{display:block}
+  .score{font-family:var(--serif);font-size:17px;color:var(--ink-2);margin-left:12px}
+  .score b{color:var(--green)}
+
+  footer{border-top:1px solid var(--line);margin-top:80px;padding:26px 26px 40px;color:var(--ink-2);font-size:13px;text-align:center}
+
+  @media (max-width:900px){
+    .split{grid-template-columns:1fr;gap:16px}
+    .kit,.pitfall-grid{grid-template-columns:1fr}
+    .race{grid-template-columns:1fr 1fr}
+    .exq .gid{margin-left:0}
+    .bar-row{grid-template-columns:150px minmax(0,1fr) 54px;font-size:12.5px}
+    .bar-row .lbl small{display:none}
+    .bar{padding:10px 16px}
+    main{padding:0 16px 60px}
+    .stat{padding:12px 16px 10px 0;margin-right:16px;min-width:96px}
+    .stat b{font-size:24px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    .bar-fill{transition:none}
+  }
+</style>
+</head>
+<body id="top">
+
+<header class="bar">
+  <a class="brand" href="#top">llm-infra-rag<span>读懂指南</span></a>
+  <nav aria-label="章节导航">
+    <a href="#pipeline">01 流水线</a>
+    <a href="#concepts">02 chunk 与 parent</a>
+    <a href="#methods">03 四种检索</a>
+    <a href="#results">04 评测与结果</a>
+    <a href="#pitfall">05 踩过的坑</a>
+    <a href="#code">06 代码地图</a>
+    <a href="#quiz">07 自测</a>
+  </nav>
+</header>
+
+<main>
+
+  <section class="hero">
+    <p class="kicker">本地讲解站 · 对应仓库提交 de51bb7 · 数据抓自本机仓库</p>
+    <h1>给 RAG 造一把尺子，<br>然后量出每一步的<mark>涨跌</mark></h1>
+    <p class="lede">这个项目把 vLLM / SGLang 的官方文档切成小块，用 50 道中文题固定测一条检索流水线：BM25 → 向量 → RRF 混合 → rerank。每改一处，都用同一把尺子量 Hit@3。</p>
+    <div class="stats">
+      <div class="stat"><b>703</b><span>篇文档（md / mdx）</span></div>
+      <div class="stat"><b>12449</b><span>个 chunk（检索单元）</span></div>
+      <div class="stat"><b>7493</b><span>个父节（作答上下文）</span></div>
+      <div class="stat"><b>40</b><span>道计分题</span></div>
+      <div class="stat good"><b>0.6750</b><span>Hit@3（当前默认配置）</span></div>
+    </div>
+  </section>
+
+  <!-- 01 流水线 -->
+  <section class="chapter" id="pipeline">
+    <div class="chap-head"><span class="chap-num">01</span><h2>先看全貌：一条五站流水线</h2></div>
+    <p class="hang">整个项目只有 4 个 Python 文件，串成一条线。点每个站看它做什么、产出什么。</p>
+    <p class="legend">按重要程度读：<b>重点</b>（要能讲清，内容最多）→ <i>懂产出</i>（知道输出什么、参数含义）→ 扫一眼（听过就行）。</p>
+
+    <div class="pipeline-steps" role="tablist" aria-label="处理流水线步骤">
+      <button class="step" role="tab" id="tab-1" aria-controls="panel-1" aria-selected="false">
+        <span class="imp lo">扫一眼</span>
+        <span class="n">第 1 站</span><span class="name">抓语料</span><span class="meta">scripts/fetch_corpus.py<br>→ corpus/raw/ · 703 篇</span>
+      </button>
+      <button class="step" role="tab" id="tab-2" aria-controls="panel-2" aria-selected="false">
+        <span class="imp mid">懂产出</span>
+        <span class="n">第 2 站</span><span class="name">切分</span><span class="meta">scripts/chunk.py<br>→ 12449 chunk + 7493 父节</span>
+      </button>
+      <button class="step" role="tab" id="tab-3" aria-controls="panel-3" aria-selected="false">
+        <span class="imp lo">扫一眼</span>
+        <span class="n">第 3 站</span><span class="name">向量化</span><span class="meta">scripts/embed.py<br>→ 12449 × 768</span>
+      </button>
+      <button class="step key" role="tab" id="tab-4" aria-controls="panel-4" aria-selected="true">
+        <span class="imp hi">重点</span>
+        <span class="n">第 4 站</span><span class="name">检索与重排</span><span class="meta">eval/run.py<br>→ top-3 chunk id</span>
+      </button>
+      <button class="step key" role="tab" id="tab-5" aria-controls="panel-5" aria-selected="false">
+        <span class="imp hi">重点</span>
+        <span class="n">第 5 站</span><span class="name">评测与生成</span><span class="meta">eval/run.py<br>→ history.jsonl</span>
+      </button>
+    </div>
+
+    <div class="panel" id="panel-1" role="tabpanel" aria-labelledby="tab-1" hidden>
+      <h3>抓语料<span class="badge">扫一眼</span></h3>
+      <span class="file">scripts/fetch_corpus.py · 82 行</span>
+      <ul>
+        <li>浅克隆 vLLM、SGLang 两个仓库，只留 <code>docs/</code>（703 篇 md / mdx）。先走 GitCode 镜像，失败回退 GitHub；已存在则跳过。</li>
+      </ul>
+      <div class="cmd">python scripts/fetch_corpus.py</div>
+    </div>
+
+    <div class="panel" id="panel-2" role="tabpanel" aria-labelledby="tab-2" hidden>
+      <h3>切分<span class="badge">懂产出即可</span></h3>
+      <span class="file">scripts/chunk.py · 539 行</span>
+      <ul>
+        <li><b>一次切两样（核心）</b>：<code>chunks.jsonl</code> 12449 条 = 检索单元（带 <code>parent</code> 指回父节）；<code>parents.jsonl</code> 7493 条 = 章节全文（给生成用）。</li>
+        <li><b>三个参数</b>：<code>--max-tokens 400</code>（按 e5 tokenizer 计）、<code>--overlap-tokens 50</code>（句子级回退，不切在词中间）、<code>--min-section-tokens 40</code>（过小节并入邻居）。</li>
+        <li><b>结构感知一句话</b>：代码围栏里的 <code>#</code> 不当标题；块分 code / table / para 三类处理。</li>
+        <li><b>连带影响</b>：chunk 编号会随参数重排，所以重切后要重标题目里的 <code>gold_chunk_ids</code>，也要重跑 <code>embed.py</code>。</li>
+        <li>状态机、超长表拆表头、overlap 回退这些实现细节——改切分逻辑时再看，平时可以跳过。</li>
+      </ul>
+      <div class="cmd">python scripts/chunk.py</div>
+    </div>
+
+    <div class="panel" id="panel-3" role="tabpanel" aria-labelledby="tab-3" hidden>
+      <h3>向量化<span class="badge">扫一眼</span></h3>
+      <span class="file">scripts/embed.py · 76 行</span>
+      <ul>
+        <li>模型 <code>intfloat/multilingual-e5-base</code>；文本 = <code>title + text</code>；文档侧加 <code>passage: </code>、查询侧加 <code>query: </code>；输出 <code>embeddings.npy</code>（12449 × 768，L2 归一化）。</li>
+        <li><b>只记这一条</b>：重切 chunk 后必须重跑 <code>python scripts/embed.py</code>，行数对不上时 <code>run.py</code> 直接报错退出。</li>
+      </ul>
+      <div class="cmd">python scripts/embed.py</div>
+    </div>
+
+    <div class="panel" id="panel-4" role="tabpanel" aria-labelledby="tab-4">
+      <h3>检索与重排<span class="badge done">重点</span></h3>
+      <span class="file">eval/run.py · Retriever（4 步）→ Searcher（先查缓存）→ RetrievalCache（落盘）</span>
+      <p style="font-size:14px;margin:8px 0 0">任务一句话：给一个问题，从 12449 个 chunk 里挑出最可能含答案的前 3 个。下面拿真题 Q06 真跑一遍，看标准答案块 <code>sleep_mode.md#0</code> 每一步排到第几。</p>
+
+      <div class="exq"><span class="qn">Q06</span> vLLM 的 sleep mode 有哪些主要好处？<span class="gid">标准块：vllm/docs/features/sleep_mode.md#0</span></div>
+
+      <div class="race" role="img" aria-label="标准块名次变化：BM25 第 28 名，向量 第 1 名，RRF 第 8 名，rerank 第 1 名">
+        <div class="lane"><span class="ln">BM25 关键词</span><span class="lr">28<small> 名</small></span><span class="lc">它的 50 个候选里</span></div>
+        <div class="lane win"><span class="ln">向量 语义</span><span class="lr">1<small> 名</small></span><span class="lc">直接排第一</span></div>
+        <div class="lane"><span class="ln">RRF 合并</span><span class="lr">8<small> 名</small></span><span class="lc">进了 50 候选池</span></div>
+        <div class="lane win"><span class="ln">rerank 重排</span><span class="lr">1<small> 名</small></span><span class="lc">最终 top-3 命中</span></div>
+      </div>
+
+      <ol class="flow4">
+        <li><span class="sn">1</span><b class="t">BM25：数词</b><span class="tool">build_bm25 · jieba 分词 + 词频/IDF</span>
+          <p>只认字面：问题切成词，看哪些 chunk 含这些词、词越罕见权重越高。本例 top-3 是 <code>sleep_mode.md#16、#4、#15</code>——文件找对了，但都是小节后半段（块不对不算命中）；「好处」这种同义说法它也认不出。</p></li>
+        <li><span class="sn">2</span><b class="t">向量：看意思</b><span class="tool">vector_rank · e5 768 维 + 点积</span>
+          <p>问题和 chunk 各编码成一个向量，方向越近越相关，不看词。「好处」对上文档里的 Benefits，标准块直接排第 1。</p></li>
+        <li><span class="sn">3</span><b class="t">RRF 合并：两路取并集</b><span class="tool">rrf_fuse · score = Σ 1/(60 + 名次)</span>
+          <p>两路各取前 50，按名次加权（<code>1/(60+r)</code>）合成一个最多 50 个的候选池——只看名次，不用对齐两种分数。标准块被 BM25 的第 28 名拖到第 8，关键是它留在了候选池里。</p></li>
+        <li><span class="sn">4</span><b class="t">rerank：逐对细读</b><span class="tool">bge-reranker-v2-m3 · 池 50 → top 3</span>
+          <p>把「问题 + 候选」拼成一对喂给 cross-encoder，50 对逐个打分再重排。标准块被提到第 1；最终 top-3 = <code>sleep_mode.md#0</code>、<code>training/README.md#4</code>、<code>training/trl.md#3</code>——后两个是训练文档，reranker 也会看走眼，所以 Hit@3 是 0.675 不是 1。CPU 上每题约 1 分钟，最贵，也最有效。</p></li>
+      </ol>
+      <p class="note"><b>缓存：</b>结果按「配置｜topk｜问题」存进 <code>eval/retrieval_cache.json</code>，同配置重跑秒出；<code>chunks.jsonl</code> 大小/修改时间、embedding 模型、rerank pool 任一变化，整库作废重算。</p>
+      <div class="cmd">python eval/run.py --search "PagedAttention"&nbsp;&nbsp;# 反查某关键词命中的 chunk id</div>
+    </div>
+
+    <div class="panel" id="panel-5" role="tabpanel" aria-labelledby="tab-5" hidden>
+      <h3>评测与生成<span class="badge done">重点</span></h3>
+      <span class="file">eval/run.py · run_eval</span>
+      <ul>
+        <li><b>题集</b>：<code>eval/questions.json</code> 50 题 = fact 25 + compare 15 + boundary 10，共 62 条 <code>gold_chunk_ids</code>。计分只算 40 道非边界题：<b>Hit@K = gold id 出现在 top-k 的题数 / 40</b>（精确到 chunk，文件对块不对不算）。</li>
+        <li><b>生成（--answer api）</b>：<code>build_prompt</code> 把命中 chunk 展开成父节全文——同父节只展开一次；父节超过 5000 字符用 <code>chunk_window</code> 取「命中 chunk + 同父节相邻 chunk」；整份资料 ≤ 8000 字符。问题拼在后面交给 OpenAI 兼容接口。</li>
+        <li><b>打分</b>：<code>char_f1</code> 字符级 F1 对比 gold_answer；boundary 题看回答里有没有拒答词；<code>--judge api</code> 再让 LLM 判 0–5 分 + 是否编造。</li>
+        <li><b>记录</b>：结果追加 <code>eval/history.jsonl</code>，终端打印和上一次的对比表。</li>
+        <li><b>现状</b>：默认评测（answer=none）已跑通，Hit@3 = 0.6750（BM25 停用词修复后；修复前 0.7000）；<span class="badge todo">未做</span> M3 生成评测（--answer api 这条路径从没真跑过）与 M4 demo。</li>
+      </ul>
+      <div class="cmd">python eval/run.py&nbsp;&nbsp;# 默认读 eval/config.json：hybrid + bge-reranker-v2-m3 + topk 3</div>
+    </div>
+  </section>
+
+  <!-- 02 chunk 与 parent -->
+  <section class="chapter" id="concepts">
+    <div class="chap-head"><span class="chap-num">02</span><h2>两个核心概念：小切检索，大切作答</h2></div>
+    <div class="split">
+      <div>
+        <p class="hang">检索要的是「准」——chunk 小，向量和 BM25 才好命中；生成要的是「全」——模型需要上下文。所以同一个章节既切成小 chunk，也保留一份父节全文。</p>
+
+        <div class="demo">
+          <div class="seg" role="group" aria-label="切换视角">
+            <button type="button" id="btn-chunk" aria-pressed="true">命中 chunk（检索时用）</button>
+            <button type="button" id="btn-parent" aria-pressed="false">展开父节（交给生成模型）</button>
+          </div>
+          <p class="cap" id="demo-cap"></p>
+          <div class="docbox" id="demo-chunk"></div>
+          <div class="docbox" id="demo-parent" hidden></div>
+        </div>
+      </div>
+      <aside class="annot">
+        <p><b>为什么父节不会乱？</b></p>
+        <p>几个命中落在同一个父节 → 只展开一次。</p>
+        <p>父节超过 5000 字符 → 退回「命中 chunk + 同父节相邻 chunk」窗口。</p>
+        <p>整份资料最多 8000 字符，超了就丢掉排在后面的。</p>
+        <p style="color:var(--ink-2)">规则都在 eval/run.py 的 build_prompt() 里。</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 03 四种检索手法 -->
+  <section class="chapter" id="methods">
+    <div class="chap-head"><span class="chap-num">03</span><h2>四种检索手法，各自补什么短板</h2></div>
+    <p class="hang">后面数字都是旧切分下（17461 chunk）测出来的，用来对比同一切分里各手法的增益。</p>
+    <div class="kit">
+      <div class="card">
+        <h3>BM25 <small>retriever=bm25</small></h3>
+        <p>按词频打分的关键词检索：问题被 jieba 分词，看哪些词出现在哪个 chunk 里、多罕见。</p>
+        <div class="fx">score(q,d) = Σ idf(t) · tf(t,d) 归一化</div>
+        <p class="num">旧切分 Hit@3 <b>0.3250</b>（13/40）。带英文术语的题基本能中，纯中文表述的题全灭。</p>
+      </div>
+      <div class="card">
+        <h3>向量检索 <small>retriever=vector</small></h3>
+        <p>查的是「意思像不像」：问题与 chunk 各编码成 768 维向量，点积最近的排前面。</p>
+        <div class="fx">similarity = q · d&nbsp;&nbsp;（已归一化）</div>
+        <p class="num">换成 e5 后 Hit@3 <b>0.3750</b>（15/40）。跨语言和同义改写比 BM25 强，单独用仍弱。</p>
+      </div>
+      <div class="card">
+        <h3>RRF 混合 <small>retriever=hybrid</small></h3>
+        <p>不看原始分数只看名次：BM25 的第 r 名和向量的第 r 名各加 1/(60+r)，相加重排。</p>
+        <div class="fx">score(d) = Σ 1 / (60 + rank_i(d))</div>
+        <p class="num">两种信号互补，Hit@3 <b>0.4750</b>（19/40）。</p>
+      </div>
+      <div class="card">
+        <h3>Rerank <small>BAAI/bge-reranker-v2-m3</small></h3>
+        <p>cross-encoder 把「问题 + 候选」拼在一起逐对细看，看 50 个候选的分数重新取前 3。最贵，也最有效。</p>
+        <div class="fx">pool 50 → predict → sort → top 3</div>
+        <p class="num">加上它 Hit@3 <b>0.6000</b>（24/40），重切语料后 <b>0.7000</b>（28/40）；BM25 停用词修复后 <b>0.6750</b>（27/40，池覆盖少 1 题，见 05）。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 评测口径与结果 -->
+  <section class="chapter" id="results">
+    <div class="chap-head"><span class="chap-num">04</span><h2>评测口径与实验记录</h2></div>
+    <div class="defs">
+      <div class="d"><b>计分题 = 40</b><span>50 题里去掉 10 道 boundary（文档里没有答案、应拒答），只给 fact / compare 算检索。</span></div>
+      <div class="d"><b>Hit@K 判定</b><span>gold_chunk_ids 里任意一个出现在前 K 个结果的 id 里即命中。精确到 chunk——文件对了但块不对不算。</span></div>
+      <div class="d"><b>波动</b><span>40 题，1 题 = 2.5pp。0.05 以内的起落别太当真，只看同一题集上的相对变化。</span></div>
+      <div class="d"><b>主指标与建议</b><span>主指标保留 Hit@3 以对齐历史；建议同时看 Hit@5 / Hit@1，top3 是偏紧的口径。</span></div>
+    </div>
+
+    <div class="chart" aria-label="各配置 Hit@3 对比">
+      <div class="bar-row top" data-w="67.5%">
+        <div class="lbl">M2 · 当前默认（BM25 停用词修复后）hybrid + rerank<small>27/40 · 2026-12-31</small></div>
+        <div class="bar-track"><div class="bar-fill" style="--w:67.5%"></div></div>
+        <div class="val">0.6750</div>
+      </div>
+      <div class="bar-row" data-w="70%">
+        <div class="lbl">M2 · 重切后 hybrid + rerank（停用词修复前）<small>28/40 · 2026-12-31</small></div>
+        <div class="bar-track"><div class="bar-fill" style="--w:70%"></div></div>
+        <div class="val">0.7000</div>
+      </div>
+      <div class="bar-row" data-w="60%">
+        <div class="lbl">M2 · 旧切分 hybrid + rerank<small>24/40 · 2026-12-29</small></div>
+        <div class="bar-track"><div class="bar-fill" style="--w:60%"></div></div>
+        <div class="val">0.6000</div>
+      </div>
+      <div class="bar-row" data-w="47.5%">
+        <div class="lbl">M1b · hybrid（BM25 + e5）<small>19/40</small></div>
+        <div class="bar-track"><div class="bar-fill" style="--w:47.5%"></div></div>
+        <div class="val">0.4750</div>
+      </div>
+      <div class="bar-row" data-w="37.5%">
+        <div class="lbl">M1b · 向量 e5<small>15/40</small></div>
+        <div class="bar-track"><div class="bar-fill" style="--w:37.5%"></div></div>
+        <div class="val">0.3750</div>
+      </div>
+      <div class="bar-row" data-w="32.5%">
+        <div class="lbl">M0 · BM25 / M1 · 向量 MiniLM<small>13/40</small></div>
+        <div class="bar-track"><div class="bar-fill" style="--w:32.5%"></div></div>
+        <div class="val">0.3250</div>
+      </div>
+      <div class="bar-row bad" data-w="12.5%">
+        <div class="lbl">重切后 BM25（修复前，见 05）<small>5/40 · smoke</small></div>
+        <div class="bar-track"><div class="bar-fill" style="--w:12.5%"></div></div>
+        <div class="val">0.1250</div>
+      </div>
+      <div class="foot">旧切分：17461 chunk（上限 600 字，删掉代码块）；新切分：12449 chunk（上限 400 token，保留代码块，额外产出父节）。换切分后 gold id 全部重标，因此新旧分数只做趋势参考。</div>
+    </div>
+
+    <div class="split" style="margin-top:18px">
+      <div></div>
+      <aside class="annot">
+        <p><b>现在对外那个数</b></p>
+        <p>默认配置（eval/config.json）：hybrid + bge-reranker-v2-m3 + top3，Hit@3 0.6750（BM25 停用词修复后；修复前 0.7000——池覆盖 31→30，Q33 的 gold 掉出融合 top-50）。</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 05 踩过的坑 -->
+  <section class="chapter" id="pitfall">
+    <div class="chap-head"><span class="chap-num">05</span><h2>踩过的坑：12 个中文 chunk 怎么把 BM25 带偏</h2></div>
+    <p class="hang">这是当前代码里最值得讲清楚的一个现象：BM25 单基线修复前只有 0.1250、修复后回到 0.3000；默认配置的候选池也跟着变了（Q33 的 gold 掉出融合 top-50，Hit@3 0.7000 → 0.6750）。</p>
+    <ol>
+      <li>旧切分把代码块整个删掉；新切分保留代码块，于是 sglang 部署文档里几段<b>中文聊天示例 JSON</b>（「你是谁？我是 DeepSeek…」）进了语料。</li>
+      <li>全库 12449 个 chunk 里，含中文的只有 <b>12 个</b>。</li>
+      <li><b>仅 BM25 分支</b>（向量检索按语义相似度算，不用词频/IDF）：jieba 把中文问题切成「的 / 是 / 用 / 什么」这类虚词，这些词在其余英文 chunk 里一次都不出现 → <b>IDF 极高</b> → 几乎所有中文问题的 BM25 前几名都被这 12 个 chunk 吸走。</li>
+      <li>50 道题里约 40 道的 top-1 是同一篇部署文档的 chunk（<code>deepseekv32_pd.mdx#15</code>），BM25 Hit@3 掉到 0.1250。</li>
+    </ol>
+
+    <div class="seg" role="group" aria-label="修复前后对比" style="margin-top:8px">
+      <button type="button" id="pf-before" aria-pressed="true">修复前（0.1250）</button>
+      <button type="button" id="pf-after" aria-pressed="false">修复后（0.3000）</button>
+    </div>
+
+    <div class="pitfall-grid">
+      <div class="pf-box" id="pf-box-before">
+        <h3>BM25 Hit@3</h3>
+        <div class="big">0.1250 <span style="font-size:14px;color:var(--ink-2)">（5/40）</span></div>
+        <p>多数中文题的 top-3 是：<code>deepseekv32_pd.mdx#15</code>、<code>lws_pd_deploy.mdx#22</code>、<code>deepseekv32_pd.mdx#16</code>——全是含中文的示例 chunk。</p>
+        <p>原因：jieba 不滤虚词，「的 / 是 / 用」在只有 12 个中文 chunk 的英文语料里 IDF 爆表。</p>
+      </div>
+      <div class="pf-box ok" id="pf-box-after" hidden>
+        <h3>加中文停用词过滤后</h3>
+        <div class="big">0.3000 <span style="font-size:14px;color:var(--ink-2)">（12/40）</span></div>
+        <p>改法：<code>eval/run.py</code> 的 <code>tokenize()</code> 过滤常见中文虚词和单字中文 token，文档和查询两侧都过一遍。</p>
+        <p>另一种等价验证：直接把这 12 个中文 chunk 从索引剔除，同样回到 0.3000。和新切分下的合理基线一致。</p>
+        <p>最终修法已合入：<code>eval/run.py</code> 的 <code>tokenize()</code> 过滤中文停用词 + 单字中文 token，文档/查询两侧都过一遍；删缓存后重跑 BM25 单基线 → 0.3000。</p>
+      </div>
+      <div class="pf-box" style="background:#FBF7EC;border-style:dashed">
+        <h3>结论怎么记</h3>
+        <p>「BM25 加 jieba 分词」不是裸用就完事，中文停用词是必配项；</p>
+        <p>BM25 里，语料出现极少数其他语言的文档时，IDF 会被它们反向奖励——要警惕「离群 chunk」吸走排序（向量分支不吃这一套）。</p>
+        <p>修之前先在同一套题上量：把 12 个 chunk 剔掉能回到多少（0.3000），再改分词验证同样数值，因果才算坐实。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 06 代码地图 -->
+  <section class="chapter" id="code">
+    <div class="chap-head"><span class="chap-num">06</span><h2>代码地图：4 个文件，1286 行</h2></div>
+    <p class="hang">要读代码就按这条顺序：先 run.py 弄懂评测，再看 chunk.py 的 docstring，fetch 和 embed 扫一眼即可。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>文件</th><th>行数</th><th>职责</th><th>打开时先看</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>scripts/fetch_corpus.py</code></td><td>82</td>
+            <td>浅克隆两个仓库的 docs/ 到 corpus/raw/</td>
+            <td><span class="fn">REPOS · clone_repo()</span></td>
+          </tr>
+          <tr>
+            <td><code>scripts/chunk.py</code></td><td>539</td>
+            <td>结构感知切分，输出 chunks.jsonl + parents.jsonl</td>
+            <td><span class="fn">文件开头 docstring · parse_events · chunk_file()</span></td>
+          </tr>
+          <tr>
+            <td><code>scripts/embed.py</code></td><td>76</td>
+            <td>e5 编码全部 chunk → embeddings.npy</td>
+            <td><span class="fn">main()</span></td>
+          </tr>
+          <tr>
+            <td><code>eval/run.py</code></td><td>589</td>
+            <td>检索（BM25/向量/RRF/rerank）+ 缓存 + 生成 + 打分 + 历史对比</td>
+            <td><span class="fn">tokenize:109 · build_bm25:123 · vector_rank:165 · rrf_fuse:171 · Retriever:188 · RetrievalCache:225 · Searcher:273 · build_prompt:377 · run_eval:446</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap" style="margin-top:14px">
+      <table>
+        <thead><tr><th>数据 / 配置</th><th>内容</th><th>是否入库</th></tr></thead>
+        <tbody>
+          <tr><td><code>eval/questions.json</code></td><td>50 题（fact 25 / compare 15 / boundary 10），62 条 gold chunk id</td><td>入库</td></tr>
+          <tr><td><code>eval/config.json</code></td><td>默认配置：hybrid + bge-reranker-v2-m3 + topk 3</td><td>入库</td></tr>
+          <tr><td><code>eval/history.jsonl</code></td><td>每次评测结果，共 22 条</td><td>入库</td></tr>
+          <tr><td><code>corpus/*</code></td><td>raw / chunks / parents / embeddings，可重新生成</td><td>忽略</td></tr>
+          <tr><td><code>eval/retrieval_cache.json</code></td><td>检索结果缓存，删掉可强制重算</td><td>忽略</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 07 自测 -->
+  <section class="chapter" id="quiz">
+    <div class="chap-head"><span class="chap-num">07</span><h2>自测：5 题过一遍</h2><span class="score" id="score"></span></div>
+    <p class="hang">点选项立即判对错并给出解释。都能讲明白，这个项目你就真的读懂了。</p>
+    <div id="quiz-list"></div>
+  </section>
+
+</main>
+
+<footer>
+  本页数据取自仓库：corpus/chunks.jsonl、parents.jsonl、eval/history.jsonl、eval/questions.json；对应提交 de51bb7。<br>
+  纯静态单文件，无外部依赖，可直接双击打开或用 <code>python -m http.server</code> 访问。
+</footer>
+
+<script type="application/json" id="sample-data">
+{
+  "parent": {"id": "vllm/docs/features/sleep_mode.md#sec2", "title": "Sleep Mode | Sleep levels | What level 2 keeps", "text": "Level 2 discards only what is rebuilt on wake, which is what the weight update writes.\n\n| State | After a level-2 wake, before the update |\n| --- | --- |\n| Parameters | Undefined, unless selected by `sleep_preserve_parameter_names` |\n| Anything else allocated while the model loads: buffers, plain attributes, tensors held in closures, pointer tables | Kept, at the same address |\n| Tensors derived from weights | Kept with their old values until post-load processing refreshes them |\n| KV cache and workspace scratch | Contents undefined |\n\nThis is the same on CUDA, ROCm and XPU.\n\n**If you send weights to a sleeping engine,** send every parameter that isn't selected by `sleep_preserve_parameter_names`, including the ones that didn't change. `collective_rpc(\"reload_weights\")` does this from the checkpoint. With DeepSeek V4.1, send `engram.wkv`: only the Engram embedding table weights and scales can be left out.\n\n**If you write a kernel,** state built during model loading needs nothing special, whether or not it is registered as a buffer. A tensor computed from weights must be recomputed in post-load processing (see `refill_derived`), or it goes stale after an update. Take per-step scratch from the workspace manager, so that it isn't backed up.\n\n**Host memory** is what non-parameter state takes, plus any preserved parameters. For example, DeepSeek-V4.1-Flash at TP 4 frees 80 GiB per GPU and backs up 2.35 GiB per rank. An allocation that mixes parameters with other tensors is backed up whole."},
+  "chunks": [
+    {"id": "vllm/docs/features/sleep_mode.md#2", "text": "Level 2 discards only what is rebuilt on wake, which is what the weight update writes.\n\n| State | After a level-2 wake, before the update |\n| --- | --- |\n| Parameters | Undefined, unless selected by `sleep_preserve_parameter_names` |\n| Anything else allocated while the model loads: buffers, plain attributes, tensors held in closures, pointer tables | Kept, at the same address |\n| Tensors derived from weights | Kept with their old values until post-load processing refreshes them |\n| KV cache and workspace scratch | Contents undefined |\n\nThis is the same on CUDA, ROCm and XPU.\n\n**If you send weights to a sleeping engine,** send every parameter that isn't selected by `sleep_preserve_parameter_names`, including the ones that didn't change. `collective_rpc(\"reload_weights\")` does this from the checkpoint. With DeepSeek V4.1, send `engram.wkv`: only the Engram embedding table weights and scales can be left out.\n\n**If you write a kernel,** state built during model loading needs nothing special, whether or not it is registered as a buffer. A tensor computed from weights must be recomputed in post-load processing (see `refill_derived`), or it goes stale after an update. Take per-step scratch from the workspace manager, so that it isn't backed up."},
+    {"id": "vllm/docs/features/sleep_mode.md#3", "text": "Take per-step scratch from the workspace manager, so that it isn't backed up.\n\n**Host memory** is what non-parameter state takes, plus any preserved parameters. For example, DeepSeek-V4.1-Flash at TP 4 frees 80 GiB per GPU and backs up 2.35 GiB per rank. An allocation that mixes parameters with other tensors is backed up whole."}
+  ]
+}
+</script>
+
+<script>
+(function () {
+  "use strict";
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- 01 流水线：切换步骤 ---------- */
+  var steps = Array.prototype.slice.call(document.querySelectorAll(".step"));
+  var panels = Array.prototype.slice.call(document.querySelectorAll(".panel"));
+  steps.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var id = btn.getAttribute("aria-controls");
+      steps.forEach(function (b) { b.setAttribute("aria-selected", b === btn ? "true" : "false"); });
+      panels.forEach(function (p) { p.hidden = p.id !== id; });
+    });
+  });
+
+  /* ---------- 02 chunk / parent 演示 ---------- */
+  var sample = JSON.parse(document.getElementById("sample-data").textContent);
+  var btnChunk = document.getElementById("btn-chunk");
+  var btnParent = document.getElementById("btn-parent");
+  var demoChunk = document.getElementById("demo-chunk");
+  var demoParent = document.getElementById("demo-parent");
+  var demoCap = document.getElementById("demo-cap");
+
+  demoChunk.textContent = sample.chunks.map(function (c) {
+    return "# " + c.id + "  (" + c.text.length + " chars)\n" + c.text;
+  }).join("\n\n----------------\n\n");
+  demoParent.textContent = "# " + sample.parent.id + "  (" + sample.parent.text.length + " chars)\n" + sample.parent.text;
+
+  function showDemo(which) {
+    var isChunk = which === "chunk";
+    demoChunk.hidden = !isChunk;
+    demoParent.hidden = isChunk;
+    btnChunk.setAttribute("aria-pressed", isChunk ? "true" : "false");
+    btnParent.setAttribute("aria-pressed", isChunk ? "false" : "true");
+    demoCap.innerHTML = isChunk
+      ? "检索阶段看到的是这两块小文本：<b>sleep_mode.md#2</b>（1257 字符）和 <b>#3</b>（329 字符）——它们分属同一个父节 <b>" + sample.parent.id + "</b>。"
+      : "生成阶段不再给碎片：命中任一 chunk，就把整个父节（<b>1509 字符</b>）交给模型；两块命中同一父节只展开一次。";
+  }
+  btnChunk.addEventListener("click", function () { showDemo("chunk"); });
+  btnParent.addEventListener("click", function () { showDemo("parent"); });
+  showDemo("chunk");
+
+  /* ---------- 05 坑：修复前后切换 ---------- */
+  var pfBefore = document.getElementById("pf-before");
+  var pfAfter = document.getElementById("pf-after");
+  var boxBefore = document.getElementById("pf-box-before");
+  var boxAfter = document.getElementById("pf-box-after");
+  function showPf(which) {
+    var isBefore = which === "before";
+    boxBefore.hidden = !isBefore;
+    boxAfter.hidden = isBefore;
+    pfBefore.setAttribute("aria-pressed", isBefore ? "true" : "false");
+    pfAfter.setAttribute("aria-pressed", isBefore ? "false" : "true");
+  }
+  pfBefore.addEventListener("click", function () { showPf("before"); });
+  pfAfter.addEventListener("click", function () { showPf("after"); });
+  showPf("before");
+
+  /* ---------- 04 图表：进场后填充 ---------- */
+  var rows = Array.prototype.slice.call(document.querySelectorAll(".bar-row"));
+  if (reduceMotion || !("IntersectionObserver" in window)) {
+    rows.forEach(function (r) { r.classList.add("go"); });
+  } else {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("go"); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.4 });
+    rows.forEach(function (r) { io.observe(r); });
+  }
+
+  /* ---------- 07 自测 ---------- */
+  var QUIZ = [
+    {
+      q: "为什么要同时切出 chunks.jsonl 和 parents.jsonl 两份？",
+      opts: [
+        "为了省磁盘空间，两份可以互相压缩",
+        "小切检索更精准，生成时再用父节补全上下文",
+        "BM25 只能对长文本打分",
+        "备份用，防止某份 chunk 丢失"
+      ],
+      a: 1,
+      why: "检索单元要小（12449 个 chunk 好做向量和 BM25），作答上下文要大（7493 个父节让模型看到整节）。chunk 用 parent 字段指回父节。"
+    },
+    {
+      q: "Hit@3 = 0.6750 时，分母是多少？",
+      opts: ["50", "40", "62", "10"],
+      a: 1,
+      why: "50 题里 10 道 boundary 不参与检索计分，剩 40 道（fact + compare）；0.6750 就是 27/40。62 是 gold_chunk_ids 的总条数。"
+    },
+    {
+      q: "重跑 chunk.py 改变了 chunk 编号后，什么会失效？",
+      opts: [
+        "只需要改 eval/questions.json 里的 gold_chunk_ids，其余自动没事",
+        "embeddings.npy 必须重跑；检索缓存会因 chunks 的大小/修改时间变了而自动作废",
+        "什么都不受影响，缓存会把旧编号映射成新编号",
+        "只有 reranker 需要重新下载"
+      ],
+      a: 1,
+      why: "embeddings 行数对不上时 run.py 会直接报错退出，所以必须重跑 embed.py；RetrievalCache 的 meta 里存了 chunks 的 size 和 mtime，不匹配就丢弃整个缓存。gold id 也得重标（这一轮用 shingle 覆盖率做了重映射）。"
+    },
+    {
+      q: "重切后 BM25 单测基线掉到 0.1250，直接原因是？",
+      opts: [
+        "BM25 的 k1 参数选错了",
+        "新切分保留了代码块，含中文的 12 个示例 chunk 靠中文虚词拿到超高 IDF，吸走了中文问题的 top-3",
+        "chunk 太多，BM25 内存不够",
+        "jieba 没装"
+      ],
+      a: 1,
+      why: "全库 12449 个 chunk 里只有 12 个含中文；「的 / 是 / 用」这类 jieba 切出来的虚词在英文语料里几乎不出现，IDF 极高。过滤中文停用词或剔除这 12 个 chunk 后，Hit@3 回到 0.3000。"
+    },
+    {
+      q: "生成阶段 build_prompt() 是怎么拼上下文的？",
+      opts: [
+        "把 top-3 的 chunk 原文直接拼起来",
+        "命中 chunk 展开成所属父节全文：同父节去重，父节超过 5000 字符取窗口，资料总量上限 8000 字符",
+        "把整篇原始文档都塞进 prompt",
+        "只把 gold_answer 当上下文"
+      ],
+      a: 1,
+      why: "build_prompt 先按 parent id 去重；父节不超过 5000 字符就整节用上，超过就用 chunk_window 取「命中 chunk + 相邻 chunk」拼到 5000 字符；整份资料不超过 8000 字符，超了就停。"
+    }
+  ];
+
+  var quizList = document.getElementById("quiz-list");
+  var scoreEl = document.getElementById("score");
+  var answered = 0, correct = 0;
+
+  QUIZ.forEach(function (item, qi) {
+    var card = document.createElement("div");
+    card.className = "quiz-q";
+    var qEl = document.createElement("div");
+    qEl.className = "q";
+    qEl.innerHTML = '<span class="no">' + (qi + 1) + '.</span> ' + item.q;
+    card.appendChild(qEl);
+
+    var explain = document.createElement("div");
+    explain.className = "explain";
+    explain.textContent = item.why;
+
+    var optBtns = [];
+    item.opts.forEach(function (text, oi) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "opt";
+      b.textContent = String.fromCharCode(65 + oi) + ". " + text;
+      b.addEventListener("click", function () {
+        optBtns.forEach(function (x, xi) {
+          x.disabled = true;
+          if (xi === item.a) x.classList.add("correct");
+        });
+        if (oi !== item.a) b.classList.add("wrong");
+        explain.classList.add("show");
+        answered += 1;
+        if (oi === item.a) correct += 1;
+        scoreEl.innerHTML = "答对 <b>" + correct + "</b> / " + QUIZ.length;
+      });
+      optBtns.push(b);
+      card.appendChild(b);
+    });
+
+    card.appendChild(explain);
+    quizList.appendChild(card);
+  });
+})();
+</script>
+
+</body>
+</html>

@@ -2,9 +2,13 @@
 
 以 vLLM / SGLang 官方文档为语料，自建 50 题中英跨语言评测集，逐项对比检索与生成优化的效果。
 
-当前进度：**M2 rerank 已完成**（BM25 + E5 向量 RRF + bge-reranker-v2-m3，Hit@3 = 0.6000）；下一步生成评测（M3）与 demo（M4）。
+当前进度：**M2 rerank 已完成**（BM25 + E5 向量 RRF + bge-reranker-v2-m3，新切分 + BM25 停用词修复后 Hit@3 = 0.6750）；下一步生成评测（M3）与 demo（M4）。
 
-完整实验记录（博客初稿）：[docs/blog.md](docs/blog.md)
+完整实验记录（博客）：
+- [docs/blog-m0.md](docs/blog-m0.md)：先造尺子 + BM25 基线（M0）
+- [docs/blog.md](docs/blog.md)：从 BM25 到 Rerank（旧切分，0.3250 → 0.6000）
+- [docs/blog-rechunk.md](docs/blog-rechunk.md)：小切检索、大切作答：重切语料（0.6000 → 0.7000）
+- [docs/blog-idf-pitfall.md](docs/blog-idf-pitfall.md)：12 个中文 chunk 的 IDF 离群坑（BM25 0.1250 → 0.3000）
 
 ## 目录
 
@@ -22,7 +26,10 @@ llm-infra-rag/
 │   └── retrieval_cache.json  # 检索结果缓存（.gitignore，删掉可强制重算）
 ├── corpus/                # 语料、chunk、父节与向量（.gitignore，不入库）
 ├── docs/
-│   └── blog.md            # 博客初稿：从 BM25 到 Rerank 的实验记录
+│   ├── blog-m0.md         # 博客：造尺子 + BM25 基线（M0）
+│   ├── blog.md            # 博客：从 BM25 到 Rerank（旧切分）
+│   ├── blog-rechunk.md    # 博客：小切检索、大切作答（重切后 0.7000）
+│   └── blog-idf-pitfall.md # 博客：12 个中文 chunk 的 IDF 坑
 └── requirements.txt
 ```
 
@@ -67,7 +74,8 @@ python eval/run.py --retriever vector --search "分块预填充"
 - 长度按 embedding 模型（multilingual-e5-base）的 tokenizer 计，`--max-tokens` 默认 400、`--overlap-tokens` 默认 50、`--min-section-tokens` 默认 40；overlap 按完整句子/整词回退，不切在词中间；
 - 过小的小节（< 40 token）并入相邻同父标题的小节（本轮合并 548 次）；
 - 每条 chunk 带 `parent`（父节 id）与 `line`（原文起始行号），父节全文写入 `corpus/parents.jsonl`；
-- 小切检索、大切作答：Hit@K 仍按 chunk 算；`--answer api` 生成时 `build_prompt` 把命中的 chunk 展开成所属父节全文（同父节去重，父节超过 5000 字符时退回命中 chunk + 同父节相邻 chunk，资料总量上限 8000 字符）。
+- 小切检索、大切作答：Hit@K 仍按 chunk 算；`--answer api` 生成时 `build_prompt` 把命中的 chunk 展开成所属父节全文（同父节去重，父节超过 5000 字符时退回命中 chunk + 同父节相邻 chunk，资料总量上限 8000 字符）；
+- BM25 的 `tokenize()`（eval/run.py）过滤中文停用词和单字中文 token（文档/查询两侧一致）——不过滤时中文虚词在英文语料里 IDF 爆表，12 个含中文示例 chunk 会霸榜（见 [docs/blog-idf-pitfall.md](docs/blog-idf-pitfall.md)）。
 
 ## 评测集
 
@@ -83,15 +91,18 @@ python eval/run.py --retriever vector --search "分块预填充"
 
 ## 当前结果
 
+新切分（12449 chunk + 7493 父节）下，同一套 40 道计分题：
+
 | 阶段 | 配置 | Hit@3 |
 |---|---|---|
-| M0 | BM25 + jieba 分词，top-3 | 0.3250（13/40） |
-| M1 | 向量检索 MiniLM-L12-v2（max_seq 128，59% chunk 被截断），top-3 | 0.3250（13/40） |
-| M1 | 向量检索 multilingual-e5-base（512 token，query/passage 前缀），top-3 | 0.3750（15/40） |
-| M1 | BM25 + E5 向量 RRF 混合（k=60），top-3 | 0.4750（19/40） |
-| M2 | 混合 top-50 + bge-reranker-v2-m3 cross-encoder 重排，top-3 | 0.6000（24/40） |
+| M0 | BM25 + jieba 分词（已过滤中文停用词 / 单字中文 token），top-3 | 0.3000（12/40） |
+| M1 | 向量检索 multilingual-e5-base，top-3 | 0.3250（13/40） |
+| M1 | BM25 + E5 向量 RRF 混合（k=60），top-3 | 0.4250（17/40） |
+| M2 | 混合 top-50 + bge-reranker-v2-m3 cross-encoder 重排，top-3 | 0.6750（27/40） |
 
-说明：40 道非 boundary 题参与 Hit@K；BM25 只认字面，问题里带英文术语的题容易命中，纯中文表述的题基本全灭。MiniLM 只能看前 128 token，单独看不比 BM25 强；换成检索专用的 multilingual-e5-base 后单向量升到 0.3750，两路排名互补，RRF 融合后从中 13 题提升到 19 题；再用 cross-encoder 对混合 top-50 重排，提到 24 题。另：按"gold 所在文件出现在 top-3"算，BM25 25/40、E5 向量 23/40、混合 27/40，说明大量失手其实是撞到了同文件的相邻 chunk；混合 top-50 含 gold 的题只有 29/40，这是 rerank 的理论上限。
+说明：40 道非 boundary 题参与 Hit@K。旧切分（17461 chunk，600 字硬切、删代码块）下的演进对照：BM25 0.3250 → MiniLM 0.3250 → e5 0.3750 → 混合 0.4750 → rerank 0.6000，详见 [docs/blog.md](docs/blog.md)；重切后的变化与三笔隐性成本见 [docs/blog-rechunk.md](docs/blog-rechunk.md)；BM25 调 `tokenize()` 过滤中文虚词前后对比见 [docs/blog-idf-pitfall.md](docs/blog-idf-pitfall.md)。
+
+另：新切分下混合 top-50 含 gold 的题 30/40（rerank 理论上限 0.750）；BM25 未过滤中文停用词时只有 0.1250（12 个含中文示例 chunk 靠中文虚词高 IDF 霸榜），过滤后回到 0.3000。分词修复前默认配置是 0.7000（28/40，池覆盖 31/40）：修复后 BM25 候选池不再被中文脏块占位，Q33 的 gold 从 RRF 融合第 50 名掉出 top-50，池覆盖 31→30，rerank 兑现率不变（28/31 → 27/30），M2 因此从 0.7000 变为 0.6750。
 
 ## 完整评测（需要 OpenAI 兼容 API）
 
@@ -107,9 +118,9 @@ python eval/run.py --retriever bm25 --rerank none --answer api --judge api --nam
 
 ## 下一步
 
-- M1 已完成：向量检索 + BM25 RRF 混合
-- M2 已完成：cross-encoder rerank
-- M3：生成评测（F1、拒答率、编造率）
+- M1 / M2 已完成：向量检索 + RRF 混合 + cross-encoder rerank
+- 切分重做（结构感知 + 父子块）已完成；BM25 中文停用词过滤已修
+- M3：生成评测（F1、拒答率、编造率）—— `--answer api --judge api` 已就绪，缺 API 配置
 - M4：FastAPI + demo 页面
 
 ## 版权

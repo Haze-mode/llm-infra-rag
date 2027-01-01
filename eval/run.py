@@ -10,7 +10,7 @@
     python eval/run.py --search "PagedAttention"
     python eval/run.py --retriever bm25 --rerank none --search "前缀缓存"
 
-    # 2) 默认 M2 检索评测（Hit@3 = 0.6000）
+    # 2) 默认 M2 检索评测（Hit@3 = 0.6750）
     python eval/run.py
 
     # 3) 只跑 BM25 基线
@@ -103,10 +103,21 @@ def load_questions():
 
 # ---------- 检索：BM25 基线 ----------
 
+CN_STOP = set("的 了 是 在 有 和 不 都 一 也 很 到 要 去 你 会 着 来 用 把 被 对 为 从 等 什么 哪些 怎么 分别".split())
+
+
 def tokenize(text: str):
     import jieba
     jieba.setLogLevel(60)
-    return [w.lower() for w in jieba.cut(text) if re.search(r"[0-9A-Za-z一-鿿]", w)]
+    out = []
+    for w in jieba.cut(text):
+        w = w.lower()
+        if not re.search(r"[0-9A-Za-z一-鿿]", w) or w in CN_STOP:
+            continue
+        if len(w) == 1 and re.match(r"[一-鿿]", w):
+            continue
+        out.append(w)
+    return out
 
 
 def build_bm25(chunks):
