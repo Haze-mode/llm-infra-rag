@@ -3,3 +3,5 @@ jieba
 openai
 sentence-transformers
 numpy
+fastapi
+uvicorn

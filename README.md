@@ -2,7 +2,7 @@
 
 以 vLLM / SGLang 官方文档为语料，自建 50 题中英跨语言评测集，逐项对比检索与生成优化的效果。
 
-当前进度：**M2 rerank 已完成**（BM25 + E5 向量 RRF + bge-reranker-v2-m3，新切分 + BM25 停用词修复后 Hit@3 = 0.6750）；**M3 生成评测已完成**（`--answer api --judge api`，智谱 glm-4-flash：答案 F1 0.3847、边界拒答 10/10、judge 均分 3.60、编造率 0.05、超出标准答案率 0.575）；下一步人工校准 judge 与 demo（M4）。
+当前进度：**M2 rerank 已完成**（hybrid + bge-reranker-v2-m3，Hit@3 = 0.6750）；**M3 生成评测已完成**（glm-4-flash：judge 带资料口径，编造率 0.05；SYSTEM_PROMPT 改简明回答后答案 F1 **0.5046**、边界拒答 10/10）；**M4 FastAPI demo 已完成**（`python app/server.py`）。
 
 完整实验记录（博客）：
 - [docs/blog-m0.md](docs/blog-m0.md)：先造尺子 + BM25 基线（M0）
@@ -25,6 +25,9 @@ llm-infra-rag/
 │   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 rerank/生成/判分 + 历史对比
 │   ├── history.jsonl      # 每次评测结果（自动追加）
 │   └── retrieval_cache.json  # 检索结果缓存（.gitignore，删掉可强制重算）
+├── app/
+│   ├── server.py          # M4 demo：FastAPI POST /ask（检索 + 生成）
+│   └── static/index.html  # demo 单页：提问 → 回答 + top-3 来源 + 耗时
 ├── corpus/                # 语料、chunk、父节与向量（.gitignore，不入库）
 ├── docs/
 │   ├── blog-m0.md         # 博客：造尺子 + BM25 基线（M0）
@@ -64,6 +67,10 @@ python eval/run.py --name m2-hybrid-bge-rerank
 # 6) 查 chunk id
 python eval/run.py --search "PagedAttention"
 python eval/run.py --retriever vector --search "分块预填充"
+
+# 7) M4 demo：FastAPI + 单页（默认 http://127.0.0.1:8000）
+pip install fastapi uvicorn
+python app/server.py
 ```
 
 检索结果会缓存到 `eval/retrieval_cache.json`（不入库）：CPU 上 rerank 每题约 1 分钟，同一配置第一次跑 50 题要慢慢算完，之后重复运行（包括只改 `--answer` / `--judge`）直接读缓存，秒出。删掉该缓存文件可强制重算。
@@ -108,6 +115,8 @@ python eval/run.py --retriever vector --search "分块预填充"
 
 M3 生成评测（默认检索配置 + `--answer api --judge api`，glm-4-flash 免费 API）：答案字符 F1 **0.3847**（命中题均值 0.446、未中题 0.258），边界题拒答 **10/10**，judge 均分 **3.60**（0–5），编造率 **0.05**（2/40：Q01、Q38），超出标准答案率 **0.575**（23/40）。judge 口径（v2）：把展开后的资料一起传给 judge，`hallucination` = 回答出现资料不支持或与资料矛盾的具体事实/数字/结论；「资料支持但超出标准答案」单独记 `beyond_gold`。旧口径（judge 看不到资料，只按「出现标准答案之外的具体事实」判）曾把 18/40 标成编造，其中 Q26 是误报（回答细节来自展开的父节原文）。新口径下小模型仍有噪声：Q01 答非所问却判编造、Q29 编出 RadixAttention「基数分割注意力」却漏判——下一步人工标 20 条做校准。
 
+随后两个小实验（都已合入，默认生效）：① `SYSTEM_PROMPT` 要求简明回答 → 答案 F1 **0.5046**（命中题 0.557 / 未中题 0.396），边界拒答 10/10，judge 均分 3.50（5:10 / 4:13 / 3:10 / 2:4 / 0:3），编造率 0.10（4 条全在检索未中的题：Q01、Q24、Q25、Q36，均为编造参数名/错答），超出标准答案率 0.325；② 词面落地检查（回答里的数字/英文术语回查资料原文）→ `grounding_suspect_rate`：简明前 0.3000、简明后 0.1500，抓到 judge 漏判的 Q40 编造指标名，也有 `SGLang`/`vLLM` 通用词误报，只作第二信号。
+
 ## 完整评测（需要 OpenAI 兼容 API）
 
 ```powershell
@@ -126,9 +135,9 @@ python eval/run.py --retriever bm25 --rerank none --answer api --judge api --nam
 
 - M1 / M2 已完成：向量检索 + RRF 混合 + cross-encoder rerank
 - 切分重做（结构感知 + 父子块）已完成；BM25 中文停用词过滤已修
-- M3 已完成：生成评测（`--answer api --judge api`，glm-4-flash）—— F1 0.3847、拒答 10/10、judge 均分 3.60、编造率 0.05、超出标准答案率 0.575（judge 已带资料、口径 v2）
-- 人工标 20 条校准 judge（对比改前改后口径的一致率，写进博客）
-- M4：FastAPI + demo 页面
+- M3 已完成：生成评测 + judge 带资料口径 v2 + 词面落地检查；SYSTEM_PROMPT 简明回答实验 F1 0.5046
+- M4 已完成：FastAPI + demo 页（`python app/server.py` → http://127.0.0.1:8000）
+- 可选：人工标 20 条校准 judge（`_calib_20.json` → `_calib_score.py`）；把简明回答与落地检查实验补进博客/站点
 
 ## 版权
 

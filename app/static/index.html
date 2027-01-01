@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llm-infra-rag · 检索问答 demo</title>
+<style>
+  :root{
+    --paper:#F1F4F8;
+    --grid:rgba(88,118,158,.11);
+    --card:#FFFFFF;
+    --ink:#16243D;
+    --ink-2:#4C5D78;
+    --line:#BFCFE1;
+    --line-strong:#93A9C4;
+    --red:#BE382A;
+    --red-soft:#FBEAE6;
+    --blue:#2657B8;
+    --blue-soft:#E8EFFB;
+    --green:#1E7A52;
+    --green-soft:#E4F2EA;
+    --hl:#FFE27A;
+    --mono:"Cascadia Code",Consolas,"Courier New",monospace;
+    --serif:Georgia,"Source Han Serif SC","Noto Serif SC","Songti SC",SimSun,serif;
+    --sans:"Segoe UI","Microsoft YaHei","PingFang SC","Helvetica Neue",sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.75;
+    background-color:var(--paper);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size:36px 36px;
+  }
+  a{color:var(--blue);text-underline-offset:3px}
+  code{font-family:var(--mono);font-size:.86em;background:#E8EEF6;border:1px solid #CBD8E8;border-radius:3px;padding:1px 5px}
+  mark{background:linear-gradient(transparent 55%, var(--hl) 55%);color:inherit;padding:0 2px}
+  :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+  .bar{
+    display:flex;align-items:baseline;justify-content:space-between;gap:16px;
+    max-width:880px;margin:0 auto;padding:18px 24px 14px;border-bottom:1px solid var(--line);
+  }
+  .brand{font-family:var(--mono);font-weight:700;font-size:14px}
+  .brand span{color:var(--red);font-family:var(--sans);margin-left:6px}
+  .bar .route{font-size:12.5px;color:var(--ink-2);font-family:var(--mono)}
+
+  main{max-width:880px;margin:0 auto;padding:34px 24px 70px}
+  h1{font-family:var(--serif);font-size:clamp(26px,4vw,36px);line-height:1.25;margin:0 0 8px}
+  .lede{color:var(--ink-2);max-width:40em;margin:0 0 22px}
+
+  form{display:flex;gap:10px;align-items:stretch}
+  textarea{
+    flex:1;font:inherit;color:var(--ink);background:var(--card);
+    border:1px solid var(--line-strong);border-radius:4px;padding:10px 12px;
+    min-height:54px;resize:vertical;line-height:1.6;
+  }
+  textarea:focus{border-color:var(--ink)}
+  button.ask{
+    font:inherit;font-weight:700;cursor:pointer;white-space:nowrap;
+    background:var(--ink);color:#fff;border:1px solid var(--ink);border-radius:4px;
+    padding:0 26px;box-shadow:2px 2px 0 var(--line-strong);
+  }
+  button.ask:hover:not(:disabled){background:var(--blue);border-color:var(--blue)}
+  button.ask:disabled{opacity:.55;cursor:default}
+
+  .chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 0;font-size:13px;color:var(--ink-2)}
+  .chips button{
+    font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink);
+    background:var(--card);border:1px solid var(--line);border-radius:3px;padding:3px 10px;
+  }
+  .chips button:hover{border-color:var(--blue);color:var(--blue);background:var(--blue-soft)}
+
+  .status{margin:22px 0 0;font-size:13.5px;color:var(--ink-2);font-family:var(--mono)}
+  .status[hidden]{display:none}
+
+  .result[hidden]{display:none}
+  .result{margin-top:18px}
+  .ans-card{
+    background:var(--card);border:1px solid var(--line);border-radius:4px;
+    box-shadow:3px 3px 0 var(--line);padding:18px 22px 14px;
+    border-left:3px solid var(--red);
+  }
+  .ans-card h2,.src-head{font-family:var(--serif);font-size:19px;margin:0}
+  .ans-body{margin:8px 0 0;white-space:pre-wrap;line-height:1.85}
+  .ans-body.err{color:var(--red)}
+  .meta{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+
+  .src-head{margin:26px 0 10px;display:flex;align-items:baseline;gap:10px}
+  .src-head small{font-family:var(--mono);font-weight:400;font-size:12px;color:var(--ink-2)}
+  .sources{display:grid;gap:10px}
+  .src{
+    background:var(--card);border:1px solid var(--line);border-radius:4px;padding:12px 16px 10px;
+    box-shadow:2px 2px 0 var(--line);
+  }
+  .src .no{font-family:var(--serif);font-weight:700;color:var(--red);margin-right:6px}
+  .src .title{font-weight:700;font-size:14.5px}
+  .src .id{display:block;font-family:var(--mono);font-size:12px;color:var(--blue);margin-top:2px;word-break:break-all}
+  .src .snip{display:block;font-size:13px;color:var(--ink-2);margin-top:6px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+  .src .parent{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);margin-top:4px;display:block}
+
+  footer{max-width:880px;margin:0 auto;padding:18px 24px 36px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink-2)}
+
+  @media (max-width:640px){
+    form{flex-direction:column}
+    button.ask{padding:10px 0}
+    .bar{flex-direction:column;gap:4px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none !important}
+  }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="brand">llm-infra-rag<span>检索问答 demo</span></div>
+  <div class="route">BM25 + e5 → RRF → bge-reranker-v2-m3 → 父节展开 → glm-4-flash</div>
+</div>
+
+<main>
+  <h1>问一句，看它<mark>答什么、从哪抄的</mark></h1>
+  <p class="lede">语料是 vLLM / SGLang 官方文档。检索出 top-3 chunk，展开成所属父节全文当资料，交给模型作答；回答不出来会说「不知道」。下方同时列出命中来源，方便核对。</p>
+
+  <form id="ask-form">
+    <textarea id="q" rows="2" placeholder="例：vLLM 的 sleep mode 有哪些主要好处？" aria-label="问题"></textarea>
+    <button class="ask" type="submit" id="go">提问</button>
+  </form>
+
+  <div class="chips">
+    <span>试一道：</span>
+    <button type="button" class="ex">vLLM 的 sleep mode 有哪些主要好处？</button>
+    <button type="button" class="ex">vLLM 的自动前缀缓存是怎么工作的？复用条件有什么限制？</button>
+    <button type="button" class="ex">vLLM 项目 2026 年 12 月的 GitHub star 数是多少？</button>
+  </div>
+
+  <p class="status" id="status" hidden></p>
+
+  <section class="result" id="result" hidden>
+    <div class="ans-card">
+      <h2>回答</h2>
+      <p class="ans-body" id="answer"></p>
+      <div class="meta" id="meta"></div>
+    </div>
+
+    <div class="src-head"><h2>命中来源</h2><small>top-3 chunk，作答时已展开成父节全文</small></div>
+    <div class="sources" id="sources"></div>
+  </section>
+</main>
+
+<footer>
+  语料 12449 chunk / 7493 父节，检索走 <code>eval/run.py</code> 的同一套 Searcher 与缓存；生成读项目根目录 <code>.env</code>。首次问一个缓存里没有的问题会加载向量与 rerank 模型，需要等一会儿。
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  var form = document.getElementById("ask-form");
+  var qEl = document.getElementById("q");
+  var go = document.getElementById("go");
+  var statusEl = document.getElementById("status");
+  var resultEl = document.getElementById("result");
+  var answerEl = document.getElementById("answer");
+  var metaEl = document.getElementById("meta");
+  var sourcesEl = document.getElementById("sources");
+
+  Array.prototype.forEach.call(document.querySelectorAll(".ex"), function (b) {
+    b.addEventListener("click", function () {
+      qEl.value = b.textContent;
+      qEl.focus();
+    });
+  });
+
+  function setBusy(busy) {
+    go.disabled = busy;
+    statusEl.hidden = !busy;
+    statusEl.textContent = busy ? "检索 + 生成中…（新问题首次要加载模型，可能 1 分钟）" : "";
+  }
+
+  function renderSources(list) {
+    sourcesEl.textContent = "";
+    (list || []).forEach(function (s, i) {
+      var div = document.createElement("div");
+      div.className = "src";
+      var no = document.createElement("span");
+      no.className = "no";
+      no.textContent = "[" + (i + 1) + "]";
+      var title = document.createElement("span");
+      title.className = "title";
+      title.textContent = s.title || "(无标题)";
+      var id = document.createElement("span");
+      id.className = "id";
+      id.textContent = s.id;
+      var snip = document.createElement("span");
+      snip.className = "snip";
+      snip.textContent = s.snippet || "";
+      div.appendChild(no);
+      div.appendChild(title);
+      div.appendChild(id);
+      if (s.parent) {
+        var p = document.createElement("span");
+        p.className = "parent";
+        p.textContent = "父节: " + s.parent;
+        div.appendChild(p);
+      }
+      div.appendChild(snip);
+      sourcesEl.appendChild(div);
+    });
+  }
+
+  function render(data) {
+    resultEl.hidden = false;
+    if (data.answer) {
+      answerEl.classList.remove("err");
+      answerEl.textContent = data.answer;
+    } else {
+      answerEl.classList.add("err");
+      answerEl.textContent = data.error || "生成失败";
+    }
+    var t = data.timings || {};
+    var parts = [];
+    if (t.retrieval_ms != null) parts.push("检索 " + t.retrieval_ms + " ms");
+    if (t.generate_ms != null) parts.push("生成 " + t.generate_ms + " ms");
+    if (data.model) parts.push(data.model);
+    parts.push("来源 " + ((data.sources || []).length) + " 条");
+    metaEl.textContent = parts.join(" · ");
+    renderSources(data.sources);
+  }
+
+  form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var question = qEl.value.trim();
+    if (!question) {
+      qEl.focus();
+      return;
+    }
+    setBusy(true);
+    fetch("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: question })
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(render)
+      .catch(function (e) {
+        render({ answer: null, error: "请求失败：" + e.message, sources: [] });
+      })
+      .then(function () { setBusy(false); });
+  });
+})();
+</script>
+</body>
+</html>

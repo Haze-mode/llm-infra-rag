@@ -405,7 +405,7 @@
         <li><b>打分</b>：<code>char_f1</code> 字符级 F1 对比 gold_answer；boundary 题看回答里有没有拒答词；<code>--judge api</code> 再让 LLM 判 0–5 分 + 是否编造。</li>
         <li><b>API 配置</b>：<code>OPENAI_API_KEY</code> / <code>OPENAI_BASE_URL</code> / <code>MODEL_NAME</code> 三个环境变量；没设时 <code>run.py</code> 启动会读项目根目录的 <code>.env</code>（已 gitignore，同名环境变量优先）。</li>
         <li><b>记录</b>：结果追加 <code>eval/history.jsonl</code>，终端打印和上一次的对比表。</li>
-        <li><b>现状</b>：M2 默认评测已跑通，Hit@3 = 0.6750（BM25 停用词修复后；修复前 0.7000）。<span class="badge done">M3 已完成</span> 用免费 API（智谱 <code>glm-4-flash</code>）跑通 <code>--answer api --judge api</code>：答案 F1 0.3847、边界拒答 10/10、judge 均分 3.60、编造率 0.05（judge 带资料口径，见 04）、超出标准答案率 0.575。<span class="badge todo">未做</span> M4 demo。</li>
+        <li><b>现状</b>：M2 默认评测已跑通，Hit@3 = 0.6750（BM25 停用词修复后；修复前 0.7000）。<span class="badge done">M3 已完成</span> 用免费 API（智谱 <code>glm-4-flash</code>）跑通 <code>--answer api --judge api</code>：答案 F1 0.3847、边界拒答 10/10、judge 均分 3.60、编造率 0.05（judge 带资料口径，见 04）、超出标准答案率 0.575。<span class="badge done">M4 已完成</span> FastAPI demo：<code>python app/server.py</code> → http://127.0.0.1:8000（回答 + top-3 来源 + 耗时）。</li>
       </ul>
       <div class="cmd">python eval/run.py&nbsp;&nbsp;# 默认读 eval/config.json：hybrid + bge-reranker-v2-m3 + topk 3<br>python eval/run.py --answer api --judge api&nbsp;&nbsp;# M3：生成 + LLM 判分（密钥读 .env）</div>
     </div>
