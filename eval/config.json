@@ -2,6 +2,7 @@
   "retriever": "hybrid",
   "rerank": "BAAI/bge-reranker-v2-m3",
   "topk": 3,
+  "rewrite": "llm",
   "answer": "none",
   "judge": "none"
 }

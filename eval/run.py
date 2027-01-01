@@ -57,6 +57,7 @@ DEFAULT_CONFIG = {
     "retriever": "hybrid",
     "rerank": "BAAI/bge-reranker-v2-m3",
     "topk": 3,
+    "rewrite": "llm",
     "answer": "none",
     "judge": "none",
 }
@@ -74,6 +75,7 @@ def load_config():
         cfg.update({k: v for k, v in user.items() if k in DEFAULT_CONFIG})
     for key, allowed in (
         ("retriever", ("bm25", "vector", "hybrid")),
+        ("rewrite", ("none", "llm")),
         ("answer", ("none", "api")),
         ("judge", ("none", "api")),
     ):
@@ -293,6 +295,43 @@ class Searcher:
         return [self.by_id[i] for i in ids]
 
 
+# ---------- 查询改写（中文问题 -> 英文检索词） ----------
+
+REWRITE_SYSTEM = (
+    "你是一个检索查询改写器。把用户的中文问题改写成适合在英文技术文档里做关键词检索的英文查询。"
+    "只输出改写后的查询词，一行，不要解释，不要加引号。"
+    "尽量保留原问题里的英文标识符、参数名和产品名（如 vLLM、SGLang、RadixAttention）。"
+)
+REWRITE_CACHE_PATH = ROOT / "eval" / "rewrite_cache.json"
+_rewrite_cache = None
+
+
+def rewrite_query(client, model: str, question: str) -> str:
+    """调用 LLM 把问题改写成英文检索词，结果落盘缓存（按 模型+问题 键）。"""
+    global _rewrite_cache
+    if _rewrite_cache is None:
+        _rewrite_cache = {}
+        if REWRITE_CACHE_PATH.exists():
+            try:
+                _rewrite_cache = json.loads(REWRITE_CACHE_PATH.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                _rewrite_cache = {}
+    key = f"{model}|{question}"
+    if key not in _rewrite_cache:
+        out = call_llm(client, model, REWRITE_SYSTEM, question)
+        _rewrite_cache[key] = out.splitlines()[0].strip().strip('"') if out else ""
+        REWRITE_CACHE_PATH.write_text(
+            json.dumps(_rewrite_cache, ensure_ascii=False, indent=1), encoding="utf-8"
+        )
+    return _rewrite_cache[key]
+
+
+def make_search_query(question: str, client, model: str) -> str:
+    """检索用查询 = 原文 + 英文改写（跨语言文档检索时两者拼接效果最好）。"""
+    rewritten = rewrite_query(client, model, question)
+    return f"{question} {rewritten}".strip() if rewritten else question
+
+
 # ---------- 生成：原样 prompt ----------
 
 ENV_PATH = ROOT / ".env"
@@ -498,9 +537,16 @@ def run_eval(args):
     questions = load_questions()
     searcher = Searcher(args.retriever, chunks, args.rerank)
 
+    rewrite_on = args.rewrite == "llm"
     client = model = None
     if args.answer == "api" or args.judge == "api":
         client, model = get_llm()
+    elif rewrite_on:
+        try:
+            client, model = get_llm()
+        except SystemExit as e:
+            print(f"[改写] 缺少 API 配置，本次跳过查询改写：{e}", file=sys.stderr)
+            rewrite_on = False
 
     hit_total = hit_ok = 0
     boundary_total = boundary_ok = 0
@@ -508,14 +554,15 @@ def run_eval(args):
     halluc = beyond = judged = 0
     grounding_total = grounding_suspect = 0
 
-    print(f"配置：retriever={args.retriever} rerank={args.rerank or 'none'} topk={args.topk} answer={args.answer} judge={args.judge}")
+    print(f"配置：retriever={args.retriever} rerank={args.rerank or 'none'} topk={args.topk} rewrite={'llm' if rewrite_on else 'none'} answer={args.answer} judge={args.judge}")
     print(f"评测题：{len(questions)} 道\n")
 
     for q in questions:
         qid = q.get("id", "?")
         qtype = q.get("type", "fact")
         question = q["question"]
-        retrieved = searcher.search(question, args.topk)
+        search_q = make_search_query(question, client, model) if rewrite_on else question
+        retrieved = searcher.search(search_q, args.topk)
         ret_ids = [c["id"] for c in retrieved]
 
         line = f"[{qid}] {qtype} | 检索: " + ", ".join(ret_ids)
@@ -571,6 +618,7 @@ def run_eval(args):
         "retriever": args.retriever,
         "rerank": args.rerank or "none",
         "topk": args.topk,
+        "rewrite": "llm" if rewrite_on else "none",
         "answer": args.answer,
         "judge": args.judge,
     }
@@ -638,6 +686,12 @@ def main():
         help="cross-encoder 重排模型名，默认值来自 eval/config.json；传 none 关闭重排",
     )
     ap.add_argument("--topk", type=int, default=cfg["topk"])
+    ap.add_argument(
+        "--rewrite",
+        default=cfg["rewrite"],
+        choices=["none", "llm"],
+        help="llm=检索前用模型把中文问题改写成英文关键词（默认，需 API）；none=原样检索",
+    )
     ap.add_argument("--answer", default=cfg["answer"], choices=["none", "api"])
     ap.add_argument("--judge", default=cfg["judge"], choices=["none", "api"])
     ap.add_argument("--name", default=None)

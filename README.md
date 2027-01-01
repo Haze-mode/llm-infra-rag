@@ -2,7 +2,7 @@
 
 以 vLLM / SGLang 官方文档为语料，自建 50 题中英跨语言评测集，逐项对比检索与生成优化的效果。
 
-当前进度：**M2 rerank 已完成**（hybrid + bge-reranker-v2-m3，Hit@3 = 0.6750）；**M3 生成评测已完成**（glm-4-flash：judge 带资料口径，编造率 0.05；SYSTEM_PROMPT 改简明回答后答案 F1 **0.5046**、边界拒答 10/10）；**M4 FastAPI demo 已完成**（`python app/server.py`）。
+当前进度：**M2 rerank + 查询改写已完成**（hybrid + bge-reranker-v2-m3，Hit@3 0.6750；加「中文问题→英文检索词」改写后 Hit@3 **0.8500**、答案 F1 **0.5620**、编造率 0.025）；**M3 生成评测已完成**（glm-4-flash：judge 带资料口径，编造率 0.05；SYSTEM_PROMPT 改简明回答后答案 F1 0.5046、边界拒答 10/10）；**M4 FastAPI demo 已完成**（`python app/server.py`）。
 
 完整实验记录（博客）：
 - [docs/blog-m0.md](docs/blog-m0.md)：先造尺子 + BM25 基线（M0）
@@ -21,10 +21,11 @@ llm-infra-rag/
 │   └── embed.py           # chunk 向量化（corpus/embeddings.npy）
 ├── eval/
 │   ├── questions.json     # 50 题评测集（fact 25 / compare 15 / boundary 10）
-│   ├── config.json        # 默认评测配置（retriever / rerank / topk / answer / judge）
-│   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 rerank/生成/判分 + 历史对比
+│   ├── config.json        # 默认评测配置（retriever / rerank / topk / rewrite / answer / judge）
+│   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 查询改写/rerank/生成/判分 + 历史对比
 │   ├── history.jsonl      # 每次评测结果（自动追加）
-│   └── retrieval_cache.json  # 检索结果缓存（.gitignore，删掉可强制重算）
+│   ├── retrieval_cache.json  # 检索结果缓存（.gitignore，删掉可强制重算）
+│   └── rewrite_cache.json    # 查询改写缓存（.gitignore，删掉可重算）
 ├── app/
 │   ├── server.py          # M4 demo：FastAPI POST /ask（检索 + 生成）
 │   └── static/index.html  # demo 单页：提问 → 回答 + top-3 来源 + 耗时
@@ -59,10 +60,11 @@ python scripts/embed.py
 python eval/run.py --retriever vector --rerank none --topk 3 --name m1-vector-e5
 python eval/run.py --retriever hybrid --rerank none --topk 3 --name m1-hybrid-e5
 
-# 5) 默认配置（M2）：eval/config.json 里已指定 hybrid + bge-reranker-v2-m3，直接运行即可
+# 5) 默认配置（M2 + 查询改写）：eval/config.json 指定 hybrid + bge-reranker-v2-m3 + rewrite=llm，
+#    直接运行即可；rewrite 要调 API（见下方「完整评测」，没配 .env 会自动跳过并提示）
 #    （首次会下 rerank 模型约 2.2GB，之后走本地缓存）
 python eval/run.py
-python eval/run.py --name m2-hybrid-bge-rerank
+python eval/run.py --rewrite none --name m2-hybrid-bge-rerank
 
 # 6) 查 chunk id
 python eval/run.py --search "PagedAttention"
@@ -73,7 +75,7 @@ pip install fastapi uvicorn
 python app/server.py
 ```
 
-检索结果会缓存到 `eval/retrieval_cache.json`（不入库）：CPU 上 rerank 每题约 1 分钟，同一配置第一次跑 50 题要慢慢算完，之后重复运行（包括只改 `--answer` / `--judge`）直接读缓存，秒出。删掉该缓存文件可强制重算。
+检索结果会缓存到 `eval/retrieval_cache.json`（不入库），查询改写结果缓存在 `eval/rewrite_cache.json`（不入库）：CPU 上 rerank 每题约 1 分钟，同一配置第一次跑 50 题要慢慢算完，之后重复运行（包括只改 `--answer` / `--judge`）直接读缓存，秒出。删掉缓存文件可强制重算。
 
 ## 切分说明
 
@@ -108,10 +110,13 @@ python app/server.py
 | M1 | 向量检索 multilingual-e5-base，top-3 | 0.3250（13/40） |
 | M1 | BM25 + E5 向量 RRF 混合（k=60），top-3 | 0.4250（17/40） |
 | M2 | 混合 top-50 + bge-reranker-v2-m3 cross-encoder 重排，top-3 | 0.6750（27/40） |
+| M2 | 上 + 查询改写（glm-4-flash 把中文问题改写成英文检索词，原文+改写拼接检索），top-3 | 0.8500（34/40） |
 
 说明：40 道非 boundary 题参与 Hit@K。旧切分（17461 chunk，600 字硬切、删代码块）下的演进对照：BM25 0.3250 → MiniLM 0.3250 → e5 0.3750 → 混合 0.4750 → rerank 0.6000，详见 [docs/blog.md](docs/blog.md)；重切后的变化与三笔隐性成本见 [docs/blog-rechunk.md](docs/blog-rechunk.md)；BM25 调 `tokenize()` 过滤中文虚词前后对比见 [docs/blog-idf-pitfall.md](docs/blog-idf-pitfall.md)。
 
 另：新切分下混合 top-50 含 gold 的题 30/40（rerank 理论上限 0.750）；BM25 未过滤中文停用词时只有 0.1250（12 个含中文示例 chunk 靠中文虚词高 IDF 霸榜），过滤后回到 0.3000。分词修复前默认配置是 0.7000（28/40，池覆盖 31/40）：修复后 BM25 候选池不再被中文脏块占位，Q33 的 gold 从 RRF 融合第 50 名掉出 top-50，池覆盖 31→30，rerank 兑现率不变（28/31 → 27/30），M2 因此从 0.7000 变为 0.6750。
+
+查询改写实验（已合入，config.json 默认 `rewrite=llm`）：诊断 hybrid top-50 池外的 10 题，8 题是中文问法对不上英文文档（如「投机解码」vs "speculative decoding"，gold 在 BM25 排 891~2215、向量排 484~9025）；只扩池治标不治本（池 50→100→200，混合池覆盖 0.750→0.800→0.825）。改写模拟（40 题，glm-4-flash 改写成英文检索词，原文+改写拼接检索）：池覆盖 30/40→38/40（0.950）。真跑全量（`--answer api --judge api --name m2-rewrite`）：Hit@3 **0.8500**（34/40）、答案 F1 **0.5620**、边界拒答 10/10、judge 均分 3.825、编造率 **0.025**（1/40：Q37，SGLang 侧资料没搜到仍编了说法）、超出标准答案率 0.325、落地可疑率 0.15。剩余 6 道未进 top-3（Q01/Q02/Q13/Q24/Q26/Q33），其中 Q13/Q24/Q26 命中的是同一文档的其他 chunk，父节展开后答案仍被 judge 打 5/3/4。代价：每问多一次 ~1-2 秒的 API 调用；改写 prompt 只看到问题、看不到语料和 gold；原样检索（`--rewrite none`）成绩保留作对照。
 
 M3 生成评测（默认检索配置 + `--answer api --judge api`，glm-4-flash 免费 API）：答案字符 F1 **0.3847**（命中题均值 0.446、未中题 0.258），边界题拒答 **10/10**，judge 均分 **3.60**（0–5），编造率 **0.05**（2/40：Q01、Q38），超出标准答案率 **0.575**（23/40）。judge 口径（v2）：把展开后的资料一起传给 judge，`hallucination` = 回答出现资料不支持或与资料矛盾的具体事实/数字/结论；「资料支持但超出标准答案」单独记 `beyond_gold`。旧口径（judge 看不到资料，只按「出现标准答案之外的具体事实」判）曾把 18/40 标成编造，其中 Q26 是误报（回答细节来自展开的父节原文）。新口径下小模型仍有噪声：Q01 答非所问却判编造、Q29 编出 RadixAttention「基数分割注意力」却漏判——下一步人工标 20 条做校准。
 
@@ -128,16 +133,16 @@ python eval/run.py --retriever bm25 --rerank none --answer api --judge api --nam
 
 也可以不设环境变量，在项目根目录建 `.env` 写这三行（`OPENAI_API_KEY=...`、`OPENAI_BASE_URL=...`、`MODEL_NAME=...`），`run.py` 启动时自动读取；`.env` 已加入 `.gitignore` 不会提交，同名环境变量优先于 `.env`。
 
-`--retriever` / `--rerank` / `--topk` 等的默认值来自 `eval/config.json`（当前为 M2 配置），命令行参数优先于配置文件。
+`--retriever` / `--rerank` / `--topk` / `--rewrite` 等的默认值来自 `eval/config.json`（当前为 M2 + 查询改写配置），命令行参数优先于配置文件。
 `--answer api` 生成答案并算字符 F1 / boundary 拒答率；`--judge api` 额外让模型评 0–5 分、判断是否编造（资料不支持或与资料矛盾）以及是否超出标准答案（资料支持但比 gold 更详细）。
 
 ## 下一步
 
-- M1 / M2 已完成：向量检索 + RRF 混合 + cross-encoder rerank
+- M1 / M2 已完成：向量检索 + RRF 混合 + cross-encoder rerank + 查询改写（Hit@3 0.8500）
 - 切分重做（结构感知 + 父子块）已完成；BM25 中文停用词过滤已修
 - M3 已完成：生成评测 + judge 带资料口径 v2 + 词面落地检查；SYSTEM_PROMPT 简明回答实验 F1 0.5046
 - M4 已完成：FastAPI + demo 页（`python app/server.py` → http://127.0.0.1:8000）
-- 可选：人工标 20 条校准 judge（`_calib_20.json` → `_calib_score.py`）；把简明回答与落地检查实验补进博客/站点
+- 可选：低置信拒答（rerank top-1 分数阈值）；换 bge-m3 embedding；人工标 20 条校准 judge；把改写/简明回答/落地检查实验补进博客/站点
 
 ## 版权
 

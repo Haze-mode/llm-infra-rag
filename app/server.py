@@ -56,8 +56,19 @@ def ask(body: AskBody):
         return {"error": "问题不能为空"}
     searcher, cfg = _searcher()
     topk = body.topk or int(cfg["topk"])
+    client = model = llm_err = None
+    try:
+        client, model = _llm()
+    except SystemExit as e:  # _llm 缺 API 配置时抛 SystemExit
+        llm_err = str(e)
     t0 = time.perf_counter()
-    retrieved = searcher.search(question, topk)
+    search_q = question
+    if client is not None and cfg.get("rewrite", "llm") == "llm":
+        try:
+            search_q = rag.make_search_query(question, client, model)
+        except Exception:  # noqa: BLE001 改写失败退回原问题检索
+            search_q = question
+    retrieved = searcher.search(search_q, topk)
     t1 = time.perf_counter()
     res = {
         "sources": [
@@ -71,18 +82,18 @@ def ask(body: AskBody):
         ],
         "timings": {"retrieval_ms": round((t1 - t0) * 1000)},
     }
-    try:
-        client, model = _llm()
-        res["answer"] = rag.call_llm(
-            client, model, rag.SYSTEM_PROMPT, rag.build_prompt(question, retrieved)
-        )
-        res["model"] = model
-    except SystemExit as e:  # get_llm 缺 API 配置时抛 SystemExit
+    if client is not None:
+        try:
+            res["answer"] = rag.call_llm(
+                client, model, rag.SYSTEM_PROMPT, rag.build_prompt(question, retrieved)
+            )
+            res["model"] = model
+        except Exception as e:  # noqa: BLE001
+            res["answer"] = None
+            res["error"] = f"生成失败：{type(e).__name__}: {e}"
+    else:
         res["answer"] = None
-        res["error"] = str(e)
-    except Exception as e:  # noqa: BLE001
-        res["answer"] = None
-        res["error"] = f"生成失败：{type(e).__name__}: {e}"
+        res["error"] = llm_err
     res["timings"]["generate_ms"] = round((time.perf_counter() - t1) * 1000)
     return res
 
