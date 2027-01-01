@@ -434,6 +434,32 @@ def char_f1(pred: str, gold: str) -> float:
     return 2 * precision * recall / (precision + recall)
 
 
+STOP_WORDS_EN = set(
+    "the and for with that this from are was were will can not use used using into "
+    "when then than its has have had how what which their there they them also more "
+    "most such only other some over very each both between under about after before "
+    "while where your you".split()
+)
+
+
+def ungrounded_terms(pred: str, context: str):
+    """词面落地检查：回答里的数字/英文术语，资料原文里找不到的。仅作 judge 之外的第二信号。"""
+    ctx = context.lower()
+    out = []
+    for tok in re.findall(r"\d+(?:\.\d+)?|[A-Za-z][A-Za-z0-9_\-]{2,}", pred):
+        t = tok.lower().strip("-_")
+        if t in STOP_WORDS_EN or (t.isalpha() and len(t) < 3):
+            continue
+        if t.replace(".", "").isdigit() and len(t) < 2:
+            continue
+        if t in ctx:
+            continue
+        if t.isalpha() and ((t + "s") in ctx or (t.endswith("s") and t[:-1] in ctx)):
+            continue
+        out.append(tok)
+    return sorted(set(out))
+
+
 JUDGE_PROMPT = (
     "你是严格的答案评审。给你资料（模型作答时看到的原文）、问题、标准答案、模型回答，请输出 JSON（不要其它文字）：\n"
     '{"score": 0到5的整数, "hallucination": true或false, "beyond_gold": true或false}\n'
@@ -479,6 +505,7 @@ def run_eval(args):
     boundary_total = boundary_ok = 0
     f1_scores, judge_scores = [], []
     halluc = beyond = judged = 0
+    grounding_total = grounding_suspect = 0
 
     print(f"配置：retriever={args.retriever} rerank={args.rerank or 'none'} topk={args.topk} answer={args.answer} judge={args.judge}")
     print(f"评测题：{len(questions)} 道\n")
@@ -503,6 +530,7 @@ def run_eval(args):
 
         if args.answer == "api":
             pred = call_llm(client, model, SYSTEM_PROMPT, build_prompt(question, retrieved))
+            context = build_context(retrieved)
             if qtype == "boundary":
                 boundary_total += 1
                 if any(w in pred for w in ABSTAIN_WORDS):
@@ -510,13 +538,21 @@ def run_eval(args):
                     line += " | 拒答: 通过"
                 else:
                     line += " | 拒答: 未拒答"
-            elif q.get("gold_answer"):
-                f1 = char_f1(pred, q["gold_answer"])
-                f1_scores.append(f1)
-                line += f" | F1: {f1:.2f}"
+            else:
+                if q.get("gold_answer"):
+                    f1 = char_f1(pred, q["gold_answer"])
+                    f1_scores.append(f1)
+                    line += f" | F1: {f1:.2f}"
+                miss = ungrounded_terms(pred, context)
+                grounding_total += 1
+                if miss:
+                    grounding_suspect += 1
+                line += f" | 落地可疑: {len(miss)}"
+                if miss:
+                    line += f"({', '.join(miss[:3])})"
 
             if args.judge == "api" and q.get("gold_answer") and qtype != "boundary":
-                j = judge_answer(client, model, question, q["gold_answer"], pred, build_context(retrieved))
+                j = judge_answer(client, model, question, q["gold_answer"], pred, context)
                 if j:
                     judged += 1
                     if isinstance(j.get("score"), (int, float)):
@@ -547,6 +583,8 @@ def run_eval(args):
         record["judge_score"] = round(sum(judge_scores) / len(judge_scores), 3)
         record["hallucination_rate"] = round(halluc / judged, 4)
         record["beyond_gold_rate"] = round(beyond / judged, 4)
+    if grounding_total:
+        record["grounding_suspect_rate"] = round(grounding_suspect / grounding_total, 4)
 
     # 与上一次对比
     prev = None
@@ -569,6 +607,7 @@ def run_eval(args):
         ("judge_score", "judge 均分"),
         ("hallucination_rate", "编造率"),
         ("beyond_gold_rate", "超出标准答案率"),
+        ("grounding_suspect_rate", "落地可疑率"),
     ):
         if key not in record:
             continue
