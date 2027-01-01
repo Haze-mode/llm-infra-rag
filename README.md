@@ -2,13 +2,14 @@
 
 以 vLLM / SGLang 官方文档为语料，自建 50 题中英跨语言评测集，逐项对比检索与生成优化的效果。
 
-当前进度：**M2 rerank 已完成**（BM25 + E5 向量 RRF + bge-reranker-v2-m3，新切分 + BM25 停用词修复后 Hit@3 = 0.6750）；下一步生成评测（M3）与 demo（M4）。
+当前进度：**M2 rerank 已完成**（BM25 + E5 向量 RRF + bge-reranker-v2-m3，新切分 + BM25 停用词修复后 Hit@3 = 0.6750）；**M3 生成评测已完成**（`--answer api --judge api`，智谱 glm-4-flash：答案 F1 0.3847、边界拒答 10/10、judge 均分 3.60、编造率 0.05、超出标准答案率 0.575）；下一步人工校准 judge 与 demo（M4）。
 
 完整实验记录（博客）：
 - [docs/blog-m0.md](docs/blog-m0.md)：先造尺子 + BM25 基线（M0）
 - [docs/blog.md](docs/blog.md)：从 BM25 到 Rerank（旧切分，0.3250 → 0.6000）
 - [docs/blog-rechunk.md](docs/blog-rechunk.md)：小切检索、大切作答：重切语料（0.6000 → 0.7000）
 - [docs/blog-idf-pitfall.md](docs/blog-idf-pitfall.md)：12 个中文 chunk 的 IDF 离群坑（BM25 0.1250 → 0.3000）
+- [docs/blog-m3-judge.md](docs/blog-m3-judge.md)：M3 第一次真跑：F1 0.38、编造率 0.45 → 0.05 的 judge 口径修正
 
 ## 目录
 
@@ -29,7 +30,8 @@ llm-infra-rag/
 │   ├── blog-m0.md         # 博客：造尺子 + BM25 基线（M0）
 │   ├── blog.md            # 博客：从 BM25 到 Rerank（旧切分）
 │   ├── blog-rechunk.md    # 博客：小切检索、大切作答（重切后 0.7000）
-│   └── blog-idf-pitfall.md # 博客：12 个中文 chunk 的 IDF 坑
+│   ├── blog-idf-pitfall.md # 博客：12 个中文 chunk 的 IDF 坑
+│   └── blog-m3-judge.md   # 博客：M3 生成评测与 judge 口径修正
 └── requirements.txt
 ```
 
@@ -104,6 +106,8 @@ python eval/run.py --retriever vector --search "分块预填充"
 
 另：新切分下混合 top-50 含 gold 的题 30/40（rerank 理论上限 0.750）；BM25 未过滤中文停用词时只有 0.1250（12 个含中文示例 chunk 靠中文虚词高 IDF 霸榜），过滤后回到 0.3000。分词修复前默认配置是 0.7000（28/40，池覆盖 31/40）：修复后 BM25 候选池不再被中文脏块占位，Q33 的 gold 从 RRF 融合第 50 名掉出 top-50，池覆盖 31→30，rerank 兑现率不变（28/31 → 27/30），M2 因此从 0.7000 变为 0.6750。
 
+M3 生成评测（默认检索配置 + `--answer api --judge api`，glm-4-flash 免费 API）：答案字符 F1 **0.3847**（命中题均值 0.446、未中题 0.258），边界题拒答 **10/10**，judge 均分 **3.60**（0–5），编造率 **0.05**（2/40：Q01、Q38），超出标准答案率 **0.575**（23/40）。judge 口径（v2）：把展开后的资料一起传给 judge，`hallucination` = 回答出现资料不支持或与资料矛盾的具体事实/数字/结论；「资料支持但超出标准答案」单独记 `beyond_gold`。旧口径（judge 看不到资料，只按「出现标准答案之外的具体事实」判）曾把 18/40 标成编造，其中 Q26 是误报（回答细节来自展开的父节原文）。新口径下小模型仍有噪声：Q01 答非所问却判编造、Q29 编出 RadixAttention「基数分割注意力」却漏判——下一步人工标 20 条做校准。
+
 ## 完整评测（需要 OpenAI 兼容 API）
 
 ```powershell
@@ -113,14 +117,17 @@ $env:MODEL_NAME = "your-model"
 python eval/run.py --retriever bm25 --rerank none --answer api --judge api --name m0-bm25-baseline
 ```
 
+也可以不设环境变量，在项目根目录建 `.env` 写这三行（`OPENAI_API_KEY=...`、`OPENAI_BASE_URL=...`、`MODEL_NAME=...`），`run.py` 启动时自动读取；`.env` 已加入 `.gitignore` 不会提交，同名环境变量优先于 `.env`。
+
 `--retriever` / `--rerank` / `--topk` 等的默认值来自 `eval/config.json`（当前为 M2 配置），命令行参数优先于配置文件。
-`--answer api` 生成答案并算字符 F1 / boundary 拒答率；`--judge api` 额外让模型评 0-5 分并判断是否编造。
+`--answer api` 生成答案并算字符 F1 / boundary 拒答率；`--judge api` 额外让模型评 0–5 分、判断是否编造（资料不支持或与资料矛盾）以及是否超出标准答案（资料支持但比 gold 更详细）。
 
 ## 下一步
 
 - M1 / M2 已完成：向量检索 + RRF 混合 + cross-encoder rerank
 - 切分重做（结构感知 + 父子块）已完成；BM25 中文停用词过滤已修
-- M3：生成评测（F1、拒答率、编造率）—— `--answer api --judge api` 已就绪，缺 API 配置
+- M3 已完成：生成评测（`--answer api --judge api`，glm-4-flash）—— F1 0.3847、拒答 10/10、judge 均分 3.60、编造率 0.05、超出标准答案率 0.575（judge 已带资料、口径 v2）
+- 人工标 20 条校准 judge（对比改前改后口径的一致率，写进博客）
 - M4：FastAPI + demo 页面
 
 ## 版权

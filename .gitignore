@@ -4,6 +4,9 @@ corpus/
 # 检索缓存（派生数据，可删可重算）
 eval/retrieval_cache*.json
 
+# 本地 API 密钥（不入库）
+.env
+
 # Python
 __pycache__/
 *.pyc

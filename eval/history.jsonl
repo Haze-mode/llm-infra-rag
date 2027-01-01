@@ -22,3 +22,6 @@
 {"ts": "2026-12-31T00:25:08", "name": "m2-rechunk-hybrid-rerank", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.7}
 {"ts": "2026-12-31T20:44:17", "name": "bm25-rechunk-stopwords", "retriever": "bm25", "rerank": "none", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.3}
 {"ts": "2026-12-31T21:15:05", "name": "m2-rechunk-stopwords", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "none", "judge": "none", "hit_at_k": 0.675}
+{"ts": "2027-01-01T15:03:58", "name": "m3-glm4flash", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "api", "judge": "none", "hit_at_k": 0.675, "answer_f1": 0.3806, "boundary_ok_rate": 1.0}
+{"ts": "2027-01-01T15:10:36", "name": "m3-glm4flash-judge", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "api", "judge": "api", "hit_at_k": 0.675, "answer_f1": 0.3853, "boundary_ok_rate": 1.0, "judge_score": 3.55, "hallucination_rate": 0.45}
+{"ts": "2027-01-01T17:14:24", "name": "m3-glm4flash-judge-v2", "retriever": "hybrid", "rerank": "BAAI/bge-reranker-v2-m3", "topk": 3, "answer": "api", "judge": "api", "hit_at_k": 0.675, "answer_f1": 0.3847, "boundary_ok_rate": 1.0, "judge_score": 3.6, "hallucination_rate": 0.05, "beyond_gold_rate": 0.575}

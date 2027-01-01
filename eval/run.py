@@ -294,6 +294,23 @@ class Searcher:
 
 # ---------- 生成：原样 prompt ----------
 
+ENV_PATH = ROOT / ".env"
+
+
+def load_env_file(path: Path = ENV_PATH):
+    """从项目根目录 .env 读 KEY=VALUE；已存在的环境变量优先。"""
+    if not path.exists():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key, val = key.strip(), val.strip().strip('"').strip("'")
+        if key and val:
+            os.environ.setdefault(key, val)
+
+
 def get_llm():
     from openai import OpenAI
     api_key = os.environ.get("OPENAI_API_KEY")
@@ -374,7 +391,7 @@ def chunk_window(hit, siblings):
     return "\n\n".join(c["text"] for c in siblings[lo:hi + 1])[:PARENT_MAX_CHARS]
 
 
-def build_prompt(question: str, retrieved):
+def build_context(retrieved):
     parents = load_parents()
     sibs = parent_chunks()
     seen = set()
@@ -397,7 +414,11 @@ def build_prompt(question: str, retrieved):
             break
         docs.append(f"[{len(docs) + 1}] {title}\n{text}")
         total += len(text)
-    return f"资料：\n" + "\n".join(docs) + f"\n\n问题：{question}"
+    return "\n".join(docs)
+
+
+def build_prompt(question: str, retrieved):
+    return f"资料：\n{build_context(retrieved)}\n\n问题：{question}"
 
 
 # ---------- 打分 ----------
@@ -414,15 +435,17 @@ def char_f1(pred: str, gold: str) -> float:
 
 
 JUDGE_PROMPT = (
-    "你是严格的答案评审。给你问题、标准答案、模型回答，请输出 JSON（不要其它文字）：\n"
-    '{"score": 0到5的整数, "hallucination": true或false}\n'
-    "score：5=完全正确且完整，3=部分正确，0=完全错误；\n"
-    "hallucination：回答里是否出现标准答案之外的具体事实/数字/结论（编造= true）。"
+    "你是严格的答案评审。给你资料（模型作答时看到的原文）、问题、标准答案、模型回答，请输出 JSON（不要其它文字）：\n"
+    '{"score": 0到5的整数, "hallucination": true或false, "beyond_gold": true或false}\n'
+    "score：按标准答案给分，5=完全正确且完整，3=部分正确，0=完全错误；\n"
+    "hallucination：回答里是否出现资料不支持或与资料矛盾的具体事实/数字/结论（无中生有 = true）；"
+    "回答比标准答案更详细、但内容出自资料，不算；\n"
+    "beyond_gold：回答是否包含标准答案之外、但资料支持的正确内容（更详细/有补充 = true）。"
 )
 
 
-def judge_answer(client, model, question, gold, pred) -> Optional[dict]:
-    user = f"问题：{question}\n标准答案：{gold}\n模型回答：{pred}"
+def judge_answer(client, model, question, gold, pred, context="") -> Optional[dict]:
+    user = f"资料：\n{context}\n\n问题：{question}\n标准答案：{gold}\n模型回答：{pred}"
     try:
         out = call_llm(client, model, JUDGE_PROMPT, user)
         m = re.search(r"\{.*\}", out, re.S)
@@ -455,7 +478,7 @@ def run_eval(args):
     hit_total = hit_ok = 0
     boundary_total = boundary_ok = 0
     f1_scores, judge_scores = [], []
-    halluc = judged = 0
+    halluc = beyond = judged = 0
 
     print(f"配置：retriever={args.retriever} rerank={args.rerank or 'none'} topk={args.topk} answer={args.answer} judge={args.judge}")
     print(f"评测题：{len(questions)} 道\n")
@@ -493,14 +516,16 @@ def run_eval(args):
                 line += f" | F1: {f1:.2f}"
 
             if args.judge == "api" and q.get("gold_answer") and qtype != "boundary":
-                j = judge_answer(client, model, question, q["gold_answer"], pred)
+                j = judge_answer(client, model, question, q["gold_answer"], pred, build_context(retrieved))
                 if j:
                     judged += 1
                     if isinstance(j.get("score"), (int, float)):
                         judge_scores.append(float(j["score"]))
                     if j.get("hallucination"):
                         halluc += 1
-                    line += f" | judge: {j.get('score')} 编造:{j.get('hallucination')}"
+                    if j.get("beyond_gold"):
+                        beyond += 1
+                    line += f" | judge: {j.get('score')} 编造:{j.get('hallucination')} 超出gold:{j.get('beyond_gold')}"
         print(line)
 
     record = {
@@ -521,6 +546,7 @@ def run_eval(args):
     if judged:
         record["judge_score"] = round(sum(judge_scores) / len(judge_scores), 3)
         record["hallucination_rate"] = round(halluc / judged, 4)
+        record["beyond_gold_rate"] = round(beyond / judged, 4)
 
     # 与上一次对比
     prev = None
@@ -542,6 +568,7 @@ def run_eval(args):
         ("boundary_ok_rate", "边界拒答率"),
         ("judge_score", "judge 均分"),
         ("hallucination_rate", "编造率"),
+        ("beyond_gold_rate", "超出标准答案率"),
     ):
         if key not in record:
             continue
@@ -555,6 +582,7 @@ def run_eval(args):
 
 
 def main():
+    load_env_file()
     cfg = load_config()
     ap = argparse.ArgumentParser()
     ap.add_argument("--search", default=None, help="先搜 chunk：打印关键词命中的 chunk id")

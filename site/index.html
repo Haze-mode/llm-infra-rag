@@ -138,6 +138,9 @@
   .badge{display:inline-block;font-size:11.5px;font-family:var(--sans);padding:1px 8px;border-radius:10px;border:1px solid var(--line-strong);color:var(--ink-2);margin-left:8px;vertical-align:2px;background:#fff}
   .badge.done{border-color:var(--green);color:var(--green);background:var(--green-soft)}
   .badge.todo{border-color:#C99B3F;color:#8A6418;background:#FBF3DF}
+  .badge.hi{border-color:var(--red);color:var(--red);background:var(--red-soft)}
+  .badge.mid{border-color:#B9CDF0;color:var(--blue);background:var(--blue-soft)}
+  .badge.lo{border-color:var(--line);color:var(--ink-2);background:#EEF2F7}
 
   /* 分段切换按钮 */
   .seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:4px;overflow:hidden;background:#fff}
@@ -165,7 +168,7 @@
     background:var(--card);border:1px solid var(--line);border-radius:4px;
     box-shadow:2px 2px 0 var(--line);padding:16px 18px 14px;
   }
-  .kit .card h3{font-size:17.5px;display:flex;justify-content:space-between;align-items:baseline}
+  .kit .card h3{font-size:17.5px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 8px}
   .kit .card h3 small{font-family:var(--mono);font-weight:400;font-size:11.5px;color:var(--ink-2)}
   .kit .card p{font-size:14.5px;margin:.45em 0}
   .kit .card .fx{font-family:var(--mono);font-size:12.5px;background:#F5F8FC;border:1px dashed var(--line);padding:5px 9px;margin-top:8px;border-radius:3px;color:var(--ink-2)}
@@ -279,24 +282,28 @@
     <a href="#concepts">02 chunk 与 parent</a>
     <a href="#methods">03 四种检索</a>
     <a href="#results">04 评测与结果</a>
-    <a href="#pitfall">05 踩过的坑</a>
-    <a href="#code">06 代码地图</a>
-    <a href="#quiz">07 自测</a>
+    <a href="#m3">05 M3 知识点</a>
+    <a href="#pitfall">06 踩过的坑</a>
+    <a href="#code">07 代码地图</a>
+    <a href="#quiz">08 自测</a>
   </nav>
 </header>
 
 <main>
 
   <section class="hero">
-    <p class="kicker">本地讲解站 · 对应仓库提交 de51bb7 · 数据抓自本机仓库</p>
+    <p class="kicker">本地讲解站 · 对应仓库提交 1011c9d + 本地 M3 跑数 · 数据抓自本机仓库</p>
     <h1>给 RAG 造一把尺子，<br>然后量出每一步的<mark>涨跌</mark></h1>
-    <p class="lede">这个项目把 vLLM / SGLang 的官方文档切成小块，用 50 道中文题固定测一条检索流水线：BM25 → 向量 → RRF 混合 → rerank。每改一处，都用同一把尺子量 Hit@3。</p>
+    <p class="lede">这个项目把 vLLM / SGLang 的官方文档切成小块，用 50 道中文题固定测一条检索流水线：BM25 → 向量 → RRF 混合 → rerank。每改一处，都用同一把尺子量 Hit@3；M3 再把命中块展开成父节交给 glm-4-flash 作答，量字符 F1、拒答率和 LLM 判分。</p>
     <div class="stats">
       <div class="stat"><b>703</b><span>篇文档（md / mdx）</span></div>
       <div class="stat"><b>12449</b><span>个 chunk（检索单元）</span></div>
       <div class="stat"><b>7493</b><span>个父节（作答上下文）</span></div>
       <div class="stat"><b>40</b><span>道计分题</span></div>
       <div class="stat good"><b>0.6750</b><span>Hit@3（当前默认配置）</span></div>
+      <div class="stat"><b>0.3847</b><span>答案 F1（M3 · glm-4-flash）</span></div>
+      <div class="stat"><b>3.60</b><span>judge 均分（0–5，M3）</span></div>
+      <div class="stat good"><b>10/10</b><span>边界题拒答（M3）</span></div>
     </div>
   </section>
 
@@ -396,10 +403,11 @@
         <li><b>题集</b>：<code>eval/questions.json</code> 50 题 = fact 25 + compare 15 + boundary 10，共 62 条 <code>gold_chunk_ids</code>。计分只算 40 道非边界题：<b>Hit@K = gold id 出现在 top-k 的题数 / 40</b>（精确到 chunk，文件对块不对不算）。</li>
         <li><b>生成（--answer api）</b>：<code>build_prompt</code> 把命中 chunk 展开成父节全文——同父节只展开一次；父节超过 5000 字符用 <code>chunk_window</code> 取「命中 chunk + 同父节相邻 chunk」；整份资料 ≤ 8000 字符。问题拼在后面交给 OpenAI 兼容接口。</li>
         <li><b>打分</b>：<code>char_f1</code> 字符级 F1 对比 gold_answer；boundary 题看回答里有没有拒答词；<code>--judge api</code> 再让 LLM 判 0–5 分 + 是否编造。</li>
+        <li><b>API 配置</b>：<code>OPENAI_API_KEY</code> / <code>OPENAI_BASE_URL</code> / <code>MODEL_NAME</code> 三个环境变量；没设时 <code>run.py</code> 启动会读项目根目录的 <code>.env</code>（已 gitignore，同名环境变量优先）。</li>
         <li><b>记录</b>：结果追加 <code>eval/history.jsonl</code>，终端打印和上一次的对比表。</li>
-        <li><b>现状</b>：默认评测（answer=none）已跑通，Hit@3 = 0.6750（BM25 停用词修复后；修复前 0.7000）；<span class="badge todo">未做</span> M3 生成评测（--answer api 这条路径从没真跑过）与 M4 demo。</li>
+        <li><b>现状</b>：M2 默认评测已跑通，Hit@3 = 0.6750（BM25 停用词修复后；修复前 0.7000）。<span class="badge done">M3 已完成</span> 用免费 API（智谱 <code>glm-4-flash</code>）跑通 <code>--answer api --judge api</code>：答案 F1 0.3847、边界拒答 10/10、judge 均分 3.60、编造率 0.05（judge 带资料口径，见 04）、超出标准答案率 0.575。<span class="badge todo">未做</span> M4 demo。</li>
       </ul>
-      <div class="cmd">python eval/run.py&nbsp;&nbsp;# 默认读 eval/config.json：hybrid + bge-reranker-v2-m3 + topk 3</div>
+      <div class="cmd">python eval/run.py&nbsp;&nbsp;# 默认读 eval/config.json：hybrid + bge-reranker-v2-m3 + topk 3<br>python eval/run.py --answer api --judge api&nbsp;&nbsp;# M3：生成 + LLM 判分（密钥读 .env）</div>
     </div>
   </section>
 
@@ -457,7 +465,7 @@
         <h3>Rerank <small>BAAI/bge-reranker-v2-m3</small></h3>
         <p>cross-encoder 把「问题 + 候选」拼在一起逐对细看，看 50 个候选的分数重新取前 3。最贵，也最有效。</p>
         <div class="fx">pool 50 → predict → sort → top 3</div>
-        <p class="num">加上它 Hit@3 <b>0.6000</b>（24/40），重切语料后 <b>0.7000</b>（28/40）；BM25 停用词修复后 <b>0.6750</b>（27/40，池覆盖少 1 题，见 05）。</p>
+        <p class="num">加上它 Hit@3 <b>0.6000</b>（24/40），重切语料后 <b>0.7000</b>（28/40）；BM25 停用词修复后 <b>0.6750</b>（27/40，池覆盖少 1 题，见 06）。</p>
       </div>
     </div>
   </section>
@@ -504,7 +512,7 @@
         <div class="val">0.3250</div>
       </div>
       <div class="bar-row bad" data-w="12.5%">
-        <div class="lbl">重切后 BM25（修复前，见 05）<small>5/40 · smoke</small></div>
+        <div class="lbl">重切后 BM25（修复前，见 06）<small>5/40 · smoke</small></div>
         <div class="bar-track"><div class="bar-fill" style="--w:12.5%"></div></div>
         <div class="val">0.1250</div>
       </div>
@@ -518,11 +526,101 @@
         <p>默认配置（eval/config.json）：hybrid + bge-reranker-v2-m3 + top3，Hit@3 0.6750（BM25 停用词修复后；修复前 0.7000——池覆盖 31→30，Q33 的 gold 掉出融合 top-50）。</p>
       </aside>
     </div>
+
+    <h3 style="margin-top:28px">M3 生成评测：同一套题，再量答案</h3>
+    <p class="hang">配置不变（hybrid + rerank top3），<code>--answer api</code> 把命中 chunk 展开成父节交给 <code>glm-4-flash</code>（temperature 0）；<code>--judge api</code> 再让模型判 0–5 分、是否编造、是否超出标准答案。</p>
+    <div class="kit">
+      <div class="card">
+        <h3>检索命中 &gt; 生成质量</h3>
+        <p>40 道计分题的答案字符 F1 为 <b>0.3847</b>，命中与未中差距很大：</p>
+        <p class="num">命中 27 题：F1 <b>0.446</b>、judge <b>4.22</b>；未中 13 题：F1 <b>0.258</b>、judge <b>2.31</b>。</p>
+        <p class="num">检索没命中的题，生成端基本救不回来——上游 Hit@3 还是第一杠杆。</p>
+      </div>
+      <div class="card">
+        <h3>拒答满分，编造率看口径</h3>
+        <p>10 道 boundary 题全部拒答（<b>10/10</b>），system prompt 的「找不到就说不知道」生效。</p>
+        <p class="num">judge 均分 <b>3.60</b>：5 分 12 题、4 分 12 题、3 分 10 题、2 分 3 题、0 分 3 题。</p>
+        <p class="num">编造率 <b>0.05</b>（2/40：Q01、Q38）；超出标准答案率 <b>0.575</b>（23/40，资料支持但比 gold 更详细）。</p>
+      </div>
+    </div>
+    <div class="split" style="margin-top:10px">
+      <div></div>
+      <aside class="annot">
+        <p><b>编造率 0.45 → 0.05：改的是 judge 口径</b></p>
+        <p>旧 judge 看不到资料，只看「有没有标准答案之外的具体事实」，把「比标准答案更详细但出自原文」也算成编造（0.45，Q26 被误报）。新口径把资料一起给 judge：编造 = 资料不支持或与资料矛盾；「超出标准答案但资料支持」单独计为 beyond_gold。小模型仍有噪声：Q01 答非所问却判编造、Q29 编出 RadixAttention「基数分割注意力」却漏判；下一步人工标 20 条做校准。</p>
+      </aside>
+    </div>
   </section>
 
-  <!-- 05 踩过的坑 -->
+  <!-- 05 M3 知识点 -->
+  <section class="chapter" id="m3">
+    <div class="chap-head"><span class="chap-num">05</span><h2>M3 知识点：按重要程度学</h2></div>
+    <p class="hang">M3 只加了「生成」和「判分」两段，知识点却不少。按重要程度分配篇幅：重点的每条都给出代码位置和数字，次要的只给一句结论。</p>
+    <p class="legend">按重要程度读：<b>重点</b>（5 个，要能讲清，内容最多）→ <i>懂概念</i>（4 个，知道是什么就够）→ 扫一眼（听过就行）。</p>
+
+    <h3 style="margin-top:8px"><span class="badge hi" style="margin:0 10px 0 0">重点</span>5 个 · 要能讲清</h3>
+    <div class="kit" style="margin-top:12px">
+      <div class="card">
+        <h3>生成链路：小切检索，大切作答<small>build_context:394 · build_prompt:420</small></h3>
+        <p>检索出的 3 个 chunk 不直接喂给模型，先按 <code>parent</code> 展开成所属父节原文，再交给 <code>SYSTEM_PROMPT:46</code> 约束下的 <code>glm-4-flash</code>（temperature 0，<code>call_llm:326</code>）。规则三条：</p>
+        <p>① 同父节只展开一次（<code>seen</code> 去重）；② 父节超过 <b>5000 字符</b>（<code>PARENT_MAX_CHARS:341</code>）时用 <code>chunk_window:371</code> 取「命中 chunk + 同父节相邻 chunk」；③ 整份资料超过 <b>8000 字符</b>（<code>CONTEXT_MAX_CHARS:342</code>）就停，排在后面的丢弃。</p>
+        <div class="fx">资料：
+[1] 父节标题
+父节全文
+问题：……</div>
+        <p class="num">system prompt 两条硬约束：<b>只根据资料回答</b> + 资料里找不到就回答「<b>不知道</b>」，不要编造。</p>
+      </div>
+      <div class="card">
+        <h3>答案质量怎么量：字符 F1<small>char_f1:426</small></h3>
+        <p>去掉空白后按「字袋」算重叠（不看顺序），拿模型回答和 <code>gold_answer</code> 比：</p>
+        <div class="fx">P = 共有字 / 回答字数&nbsp;&nbsp; R = 共有字 / gold 字数&nbsp;&nbsp; F1 = 2PR / (P+R)</div>
+        <p>20 条样本拆开看：<b>R = 0.701</b>（七成关键词覆盖到了）、<b>P = 0.219</b>（回答 525 字 vs gold 137 字，<b>3.8 倍长</b>）。Q26 一例：gold 123 字、回答 446 字、共有 108 字 → R 0.88 / P 0.24 / F1 0.38。</p>
+        <p class="num">低分主因不是没答到，是<b>答太长</b>：回答是 gold 的 k 倍时 F1 天花板 = 2/(1+k)，k = 3.8 时约 <b>0.42</b>——0.3847 离这个写法的上限已经很近。正确拒答（Q25）F1 记 0 分，是口径必然；F1 只适合同一套题横向对比，不是绝对正确率。</p>
+      </div>
+      <div class="card">
+        <h3>边界题与拒答<small>ABSTAIN_WORDS:44</small></h3>
+        <p>50 题里 10 道 <code>boundary</code> 是文档里没有答案的题：不参与 Hit@K，只看模型会不会老实拒答。</p>
+        <p>判法是<b>词面匹配</b>：回答里出现 <code>ABSTAIN_WORDS</code> 任一（不知道 / 未提及 / 没有提到 / 无法回答 / 无法确定 / 不清楚）即通过——不靠语义理解。</p>
+        <p class="num">本次拒答 <b>10/10</b>。拒答和编造率互相牵制：system prompt 越保守，编造越少，但正常题也可能跟着拒答。</p>
+      </div>
+      <div class="card">
+        <h3>LLM-as-judge：裁判也要看卷子<small>JUDGE_PROMPT:437 · judge_answer:447</small></h3>
+        <p>让 <code>glm-4-flash</code> 对每道非 boundary 题输出 JSON 三字段：</p>
+        <div class="fx">{"score": 0–5, "hallucination": true/false, "beyond_gold": true/false}</div>
+        <p><b>score</b> 按标准答案给分（5 完全正确且完整 / 3 部分正确 / 0 完全错误）；<b>hallucination</b> = 资料不支持或与资料矛盾的具体事实/数字/结论（无中生有）；<b>beyond_gold</b> = 资料支持、但超出标准答案的正确内容（更详细/有补充）。</p>
+        <p class="num">关键：judge 和作答拿到的是<b>同一份 <code>build_context</code> 资料</b>，一字不差——先给裁判看卷子和参考资料，才有资格判「有没有撒谎」。</p>
+      </div>
+      <div class="card" style="grid-column:1 / -1">
+        <h3>口径事故：编造率 0.45 → 0.05<small>改的是尺子，不是模型</small></h3>
+        <p>旧 judge（v1）看不到资料，只按「回答里出现标准答案之外的具体事实」判编造 → 把「比 gold 详细但出自原文」也算进去（<b>Q26 误报</b>），40 题标出 18 题编造（0.45）。</p>
+        <p>v2 带资料重跑：编造率 <b>0.05</b>（2/40：Q01、Q38），超出标准答案率 <b>0.575</b>（23/40），judge 均分 <b>3.60</b>，F1 0.3847 基本不变。</p>
+        <p class="num">但新 judge 又<b>偏宽</b>：同一批回答并排复跑 20 条，旧判 15/20 编造、新判 0/20；<b>Q29</b> 白纸黑字编出 RadixAttention「基数分割注意力」却漏判；<b>Q25</b> 正确拒答反被旧 judge 标成编造。0.05 当下限看：下一步人工标 20 条（<code>_calib_20.json</code> → <code>_calib_score.py</code> 算一致率和 kappa）。</p>
+      </div>
+    </div>
+
+    <h3 style="margin-top:30px"><span class="badge mid" style="margin:0 10px 0 0">懂概念</span>4 个 · 知道是什么就行</h3>
+    <div class="defs" style="margin-top:12px">
+      <div class="d"><b>命中 / 未中分组</b><span>命中 27 题 F1 0.446、judge 4.22；未中 13 题 F1 0.258、judge 2.31。检索没中，生成端基本救不回来——Hit@3 还是第一杠杆。</span></div>
+      <div class="d"><b>temperature 0 ≠ 确定</b><span>同配置重跑，F1 0.3853 → 0.3847 只差 0.005，但 Q01 / Q38 的编造判定会翻。40 题里 1 题 = 2.5pp，小差异别当结论。</span></div>
+      <div class="d"><b>API 配置：.env 三行</b><span>OPENAI_API_KEY / OPENAI_BASE_URL / MODEL_NAME 写进项目根目录 .env，启动时 setdefault 读入；同名环境变量优先；.env 已 gitignore，绝不入库。</span></div>
+      <div class="d"><b>缓存与耗时</b><span>检索走 eval/retrieval_cache.json 秒出；50 题生成一轮约 3 分钟，加 judge 约 7 分钟（智谱免费档）。</span></div>
+    </div>
+
+    <h3 style="margin-top:30px"><span class="badge lo" style="margin:0 10px 0 0">扫一眼</span>听过就行</h3>
+    <div class="panel" style="margin-top:12px">
+      <h3>边角信息<span class="badge lo">不用记</span></h3>
+      <ul>
+        <li><b>模型选择</b>：智谱 BigModel 免费档 <code>glm-4-flash</code>（<code>https://open.bigmodel.cn/api/paas/v4/</code>）；先试的 <code>glm-4.7-flash</code> 返回 429 限流，换回 glm-4-flash 正常。</li>
+        <li><b>history.jsonl 新字段</b>：<code>answer_f1</code> / <code>boundary_ok_rate</code> / <code>judge_score</code> / <code>hallucination_rate</code> / <code>beyond_gold_rate</code>，终端对比表多一行「超出标准答案率」。</li>
+        <li><b>校准三件套</b>：<code>_calib_20.json</code>（20 条含资料、模型回答、旧/新判定，待填人工标注）、<code>_calib_20.md</code>（对照阅读版）、<code>_calib_score.py</code>（一致率 + Cohen's kappa）。</li>
+        <li><b>Q26 两副面孔</b>：旧口径判编造（误报），新口径 5 分 / 编造 False / 超出 gold True——刚好用来记住「更详细 ≠ 编造」。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 06 踩过的坑 -->
   <section class="chapter" id="pitfall">
-    <div class="chap-head"><span class="chap-num">05</span><h2>踩过的坑：12 个中文 chunk 怎么把 BM25 带偏</h2></div>
+    <div class="chap-head"><span class="chap-num">06</span><h2>踩过的坑：12 个中文 chunk 怎么把 BM25 带偏</h2></div>
     <p class="hang">这是当前代码里最值得讲清楚的一个现象：BM25 单基线修复前只有 0.1250、修复后回到 0.3000；默认配置的候选池也跟着变了（Q33 的 gold 掉出融合 top-50，Hit@3 0.7000 → 0.6750）。</p>
     <ol>
       <li>旧切分把代码块整个删掉；新切分保留代码块，于是 sglang 部署文档里几段<b>中文聊天示例 JSON</b>（「你是谁？我是 DeepSeek…」）进了语料。</li>
@@ -559,9 +657,9 @@
     </div>
   </section>
 
-  <!-- 06 代码地图 -->
+  <!-- 07 代码地图 -->
   <section class="chapter" id="code">
-    <div class="chap-head"><span class="chap-num">06</span><h2>代码地图：4 个文件，1286 行</h2></div>
+    <div class="chap-head"><span class="chap-num">07</span><h2>代码地图：4 个文件，1314 行</h2></div>
     <p class="hang">要读代码就按这条顺序：先 run.py 弄懂评测，再看 chunk.py 的 docstring，fetch 和 embed 扫一眼即可。</p>
     <div class="table-wrap">
       <table>
@@ -583,9 +681,9 @@
             <td><span class="fn">main()</span></td>
           </tr>
           <tr>
-            <td><code>eval/run.py</code></td><td>589</td>
-            <td>检索（BM25/向量/RRF/rerank）+ 缓存 + 生成 + 打分 + 历史对比</td>
-            <td><span class="fn">tokenize:109 · build_bm25:123 · vector_rank:165 · rrf_fuse:171 · Retriever:188 · RetrievalCache:225 · Searcher:273 · build_prompt:377 · run_eval:446</span></td>
+            <td><code>eval/run.py</code></td><td>617</td>
+            <td>检索（BM25/向量/RRF/rerank）+ 缓存 + 读 .env + 生成 + 打分 + 历史对比</td>
+            <td><span class="fn">tokenize:109 · build_bm25:123 · vector_rank:165 · rrf_fuse:171 · Retriever:188 · RetrievalCache:225 · Searcher:273 · load_env_file:300 · build_context:394 · build_prompt:420 · char_f1:426 · judge_answer:447 · run_eval:469</span></td>
           </tr>
         </tbody>
       </table>
@@ -596,7 +694,8 @@
         <tbody>
           <tr><td><code>eval/questions.json</code></td><td>50 题（fact 25 / compare 15 / boundary 10），62 条 gold chunk id</td><td>入库</td></tr>
           <tr><td><code>eval/config.json</code></td><td>默认配置：hybrid + bge-reranker-v2-m3 + topk 3</td><td>入库</td></tr>
-          <tr><td><code>eval/history.jsonl</code></td><td>每次评测结果，共 22 条</td><td>入库</td></tr>
+          <tr><td><code>eval/history.jsonl</code></td><td>每次评测结果，共 27 条</td><td>入库</td></tr>
+          <tr><td><code>.env</code></td><td>本地 API 配置：OPENAI_API_KEY / OPENAI_BASE_URL / MODEL_NAME</td><td>忽略</td></tr>
           <tr><td><code>corpus/*</code></td><td>raw / chunks / parents / embeddings，可重新生成</td><td>忽略</td></tr>
           <tr><td><code>eval/retrieval_cache.json</code></td><td>检索结果缓存，删掉可强制重算</td><td>忽略</td></tr>
         </tbody>
@@ -604,9 +703,9 @@
     </div>
   </section>
 
-  <!-- 07 自测 -->
+  <!-- 08 自测 -->
   <section class="chapter" id="quiz">
-    <div class="chap-head"><span class="chap-num">07</span><h2>自测：5 题过一遍</h2><span class="score" id="score"></span></div>
+    <div class="chap-head"><span class="chap-num">08</span><h2>自测：8 题过一遍</h2><span class="score" id="score"></span></div>
     <p class="hang">点选项立即判对错并给出解释。都能讲明白，这个项目你就真的读懂了。</p>
     <div id="quiz-list"></div>
   </section>
@@ -614,7 +713,7 @@
 </main>
 
 <footer>
-  本页数据取自仓库：corpus/chunks.jsonl、parents.jsonl、eval/history.jsonl、eval/questions.json；对应提交 de51bb7。<br>
+  本页数据取自仓库：corpus/chunks.jsonl、parents.jsonl、eval/history.jsonl、eval/questions.json；对应提交 1011c9d + 本地未提交改动（.env 支持与 M3 结果）。<br>
   纯静态单文件，无外部依赖，可直接双击打开或用 <code>python -m http.server</code> 访问。
 </footer>
 
@@ -671,7 +770,7 @@
   btnParent.addEventListener("click", function () { showDemo("parent"); });
   showDemo("chunk");
 
-  /* ---------- 05 坑：修复前后切换 ---------- */
+  /* ---------- 06 坑：修复前后切换 ---------- */
   var pfBefore = document.getElementById("pf-before");
   var pfAfter = document.getElementById("pf-after");
   var boxBefore = document.getElementById("pf-box-before");
@@ -700,7 +799,7 @@
     rows.forEach(function (r) { io.observe(r); });
   }
 
-  /* ---------- 07 自测 ---------- */
+  /* ---------- 08 自测 ---------- */
   var QUIZ = [
     {
       q: "为什么要同时切出 chunks.jsonl 和 parents.jsonl 两份？",
@@ -751,6 +850,39 @@
       ],
       a: 1,
       why: "build_prompt 先按 parent id 去重；父节不超过 5000 字符就整节用上，超过就用 chunk_window 取「命中 chunk + 相邻 chunk」拼到 5000 字符；整份资料不超过 8000 字符，超了就停。"
+    },
+    {
+      q: "把资料传给 judge、把编造改成「资料不支持的断言」后，编造率从 0.45 降到 0.05，为什么？",
+      opts: [
+        "换了更强的模型，判分自然变准了",
+        "旧 judge 看不到资料，只按「超出 gold_answer」判——把「比标准答案详细但出自原文」也算了进去（如 Q26 误报）",
+        "新口径不再检查编造，只给分数",
+        "glm-4-flash 拒答变多了"
+      ],
+      a: 1,
+      why: "旧口径下 40 题里 18 题被标编造，多数是「回答比 gold 详细但来自资料」；新口径把资料一起给 judge，编造 = 资料不支持或矛盾，「资料支持但超出 gold」另记 beyond_gold（0.575）。小模型仍有噪声：Q29 编造却漏判、Q01 误判，所以还要人工标 20 条校准。"
+    },
+    {
+      q: "答案 F1 = 0.3847，下面哪种读法最准确？",
+      opts: [
+        "模型只答对了 38% 的题",
+        "字符召回 R≈0.70 已覆盖七成关键词，但回答是 gold 的 3.8 倍长，拉低了精确率 P≈0.22——低分主因是答太长",
+        "F1 低于 0.5 说明检索配置有问题，应该换回答模型",
+        "F1 是字符级编辑距离相似度，敏感于答案顺序"
+      ],
+      a: 1,
+      why: "char_f1 是去空白的字袋重叠：R = 共有字 / gold 字数、P = 共有字 / 回答字数。20 条样本上 R 0.701、P 0.219、长度比 3.8×；回答是 gold 的 k 倍时 F1 天花板 = 2/(1+k) ≈ 0.42，0.385 离天花板很近。正确的拒答也记 0 分，所以 F1 只适合同套题横向对比。"
+    },
+    {
+      q: "10 道 boundary 题是怎么判「拒答通过」的？",
+      opts: [
+        "由 judge 模型做语义判断，看答案是否表达了不知道",
+        "回答里出现 ABSTAIN_WORDS 任一（如「不知道」「未提及」）即通过；这些题不参与 Hit@K",
+        "回答短于 20 字就算拒答",
+        "检索结果为空就算拒答"
+      ],
+      a: 1,
+      why: "boundary 题文档里没有答案，判法是词面匹配：回答含 不知道 / 未提及 / 没有提到 / 无法回答 / 无法确定 / 不清楚 任一即通过。本次 10/10。拒答和编造率互相牵制：system prompt 越保守，编造越少，但正常题也可能跟着拒答。"
     }
   ];
 
