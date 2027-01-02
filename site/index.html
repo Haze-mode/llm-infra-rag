@@ -632,7 +632,7 @@
         <p>v2 带资料重跑：编造率 <b>0.05</b>（2/40：Q01、Q38），超出标准答案率 <b>0.575</b>（23/40），judge 均分 <b>3.60</b>，F1 0.3847 基本不变。</p>
         <p class="num">但新 judge 又<b>偏宽</b>：同一批回答并排复跑 20 条，旧判 15/20 编造、新判 0/20；<b>Q29</b> 白纸黑字编出 RadixAttention「基数分割注意力」却漏判；<b>Q25</b> 正确拒答反被旧 judge 标成编造。0.05 当下限看：人工标 20 条太慢，改用词面落地检查做第二信号。</p>
         <p class="num">后续（简明回答 + 查询改写 + 低置信拒答后）：编造率 <b>0.025</b>（1/40：Q37），judge 均分 <b>3.825</b>，超出标准答案率 0.325。</p>
-        <p class="num"><b>20 条独立复核（2027-01，Claude 对照资料逐条标注，非人工；<code>_calib_score.py</code>）</b>：旧 judge 一致率 0.40 / kappa -0.04（判真 15，复核 7）；v2 一致率 0.65 / kappa 0.00——<b>判真 0 条，7 条编造全漏</b>（Q29、Q38、Q33、Q13、Q02、Q34、Q40），词面检查只抓到 Q40 一条；<code>beyond_gold</code> 一致率 0.90 / kappa 0.74，可用。<b>Q37 翻案</b>：0.025 的唯一「编造」是 judge 误报（诚实回答 3/3 判编造，照抄 gold 的编造版 2/2 判不编造）——编造率 0.025 是下限，不是真值。</p>
+        <p class="num"><b>20 条独立复核（2027-01，Claude 对照资料逐条标注，非人工；<code>eval/calib_score.py</code>）</b>：旧 judge 一致率 0.40 / kappa -0.04（判真 15，复核 7）；v2 一致率 0.65 / kappa 0.00——<b>判真 0 条，7 条编造全漏</b>（Q29、Q38、Q33、Q13、Q02、Q34、Q40），词面检查只抓到 Q40 一条；<code>beyond_gold</code> 一致率 0.90 / kappa 0.74，可用。<b>Q37 翻案</b>：0.025 的唯一「编造」是 judge 误报（诚实回答 3/3 判编造，照抄 gold 的编造版 2/2 判不编造）——编造率 0.025 是下限，不是真值。</p>
       </div>
     </div>
 
@@ -652,7 +652,7 @@
         <li><b>模型选择</b>：智谱 BigModel 免费档 <code>glm-4-flash</code>（<code>https://open.bigmodel.cn/api/paas/v4/</code>）；先试的 <code>glm-4.7-flash</code> 返回 429 限流，换回 glm-4-flash 正常。</li>
         <li><b>history.jsonl 新字段</b>：<code>rewrite</code> / <code>answer_f1</code> / <code>boundary_ok_rate</code> / <code>judge_score</code> / <code>hallucination_rate</code> / <code>beyond_gold_rate</code> / <code>grounding_suspect_rate</code> / <code>grounding_refuse</code> / <code>grounding_refused_rate</code> / <code>min_rerank_score</code> / <code>refused_rate</code>，终端对比表同步显示。</li>
         <li><b>改写缓存</b>：<code>eval/rewrite_cache.json</code> 按「模型｜问题」存英文改写句，重跑不花 API；检索缓存 <code>version: 2</code> 起每条带 <code>conf</code>，旧格式自动作废重算。</li>
-        <li><b>校准三件套</b>：<code>_calib_20.json</code>（20 条含资料、模型回答、旧/新判定，已用 Claude 独立复核填好 human_halluc / human_beyond，非人工标注）、<code>_calib_20.md</code>（对照阅读版）、<code>_calib_score.py</code>（一致率 + Cohen's kappa）。结果：旧 0.40/κ-0.04，v2 0.65/κ0.00（7 条编造全漏），beyond_gold 0.90/κ0.74。</li>
+        <li><b>校准三件套</b>（在 <code>eval/</code>）：<code>eval/calib_20.json</code>（20 条含资料、模型回答、旧/新判定，已用 Claude 独立复核填好 human_halluc / human_beyond，非人工标注）、<code>eval/calib_20.md</code>（对照阅读版）、<code>eval/calib_score.py</code>（一致率 + Cohen's kappa）；另有 <code>eval/grounding_check.py</code> 词面落地检查小工具。结果：旧 0.40/κ-0.04，v2 0.65/κ0.00（7 条编造全漏），beyond_gold 0.90/κ0.74。</li>
         <li><b>上线</b>：站点推到 <code>gh-pages</code> 分支（GitHub Pages 需在仓库 Settings 里开启一次）；demo 加了 <code>Dockerfile</code> / <code>.dockerignore</code> / <code>.env.example</code>，监听地址走 <code>HOST</code> / <code>PORT</code> 环境变量，<code>.env</code> 不进镜像。</li>
         <li><b>Q26 两副面孔</b>：旧口径判编造（误报），新口径 5 分 / 编造 False / 超出 gold True——刚好用来记住「更详细 ≠ 编造」。</li>
       </ul>

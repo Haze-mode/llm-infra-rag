@@ -25,6 +25,10 @@ llm-infra-rag/
 │   ├── config.json        # 默认评测配置（retriever / rerank / topk / rewrite / min_rerank_score / answer / judge）
 │   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 查询改写/rerank/低置信拒答/生成/判分 + 历史对比
 │   ├── history.jsonl      # 每次评测结果（自动追加）
+│   ├── calib_20.json      # judge 20 条校准标注（资料、回答、旧/新判定、Claude 独立复核标签）
+│   ├── calib_20.md        # 同上对照阅读版
+│   ├── calib_score.py     # 一致率 + Cohen's kappa
+│   ├── grounding_check.py # 词面落地检查小工具（回答里出现、资料里找不到的词）
 │   ├── retrieval_cache.json  # 检索结果缓存（.gitignore，删掉可强制重算）
 │   └── rewrite_cache.json    # 查询改写缓存（.gitignore，删掉可重算）
 ├── app/
@@ -146,7 +150,7 @@ python eval/run.py --retriever bm25 --rerank none --answer api --judge api --nam
 
 标识符落地拒答（已合入，`config.json` 默认 `grounding_refuse: true`）：`ungrounded_terms()`（词面落地检查）里只取**标识符类**可疑词——带下划线（环境变量/参数名/函数名，如 `SGLANG_CACHE_DIT_ENABLED`、`sglang_request_duration_seconds`）或字母数字混合（如 `FP8`）——命中就拒答「不知道」，品牌名（`SGLang`/`vLLM`）等通用词不触发。`run_eval` 记 `grounding_refused_rate`（分母 40），demo `app/server.py` 同逻辑并返回 `grounding_terms`；CLI 用 `--grounding-refuse/--no-grounding-refuse` 开关。真跑（`--answer api --judge api --name m2-rewrite-grounding-refuse`）：落地拒答率 **0.0000**（0/40 触发；当前回答里落地可疑的 6 条全是品牌名），Hit@3 0.8500、边界拒答 10/10、编造率 0.025 不变，F1 0.5614 / judge 3.80 的小幅波动来自生成采样不确定性。它是高精度低召回闸门：只堵编造标识符（如早期 Q40 编的 `vLLM_server_uptime`、`sglang_request_duration_seconds`），堵不住「概念性编造」。
 
-judge 校准（`_calib_20.json`，20 条 M3 时期样本，由 Claude 对照资料原文逐条独立复核标注，**非人工标注**；跑 `python _calib_score.py`）：旧 judge（无资料）一致率 0.40 / kappa -0.04（判真 15 条，复核 7 条，大量把资料支持的正确细节误判成编造）；新 judge（带资料，v2）一致率 0.65 / kappa 0.00——**判真 0 条，7 条编造全部漏判**（如 Q29 把 RadixAttention 说成「按基数分割注意力」、Q38 把 vLLM 的 mori/allgather_reducescatter 说成 SGLang 的 dispatch 模式、Q40 编指标名、Q13 推荐数据并行），只在 Q40 上被词面落地检查抓到 1/7。`beyond_gold` 口径表现好：一致率 0.90 / kappa 0.74。结论：v2 judge 修掉了「资料支持也判编造」的误报，但判编造偏宽——编造率 0.025 是下限不是真值，词面落地与标识符拒答只能补一小块；另发现 Q37 那条「编造」是 judge 误报（诚实回答「SGLang 根因资料中未提及」被判 hallucination，编造出 gold 说法的版本反而判不编造，judge 仍锚在标准答案上）。
+judge 校准（`eval/calib_20.json`，20 条 M3 时期样本，由 Claude 对照资料原文逐条独立复核标注，**非人工标注**；跑 `python eval/calib_score.py`）：旧 judge（无资料）一致率 0.40 / kappa -0.04（判真 15 条，复核 7 条，大量把资料支持的正确细节误判成编造）；新 judge（带资料，v2）一致率 0.65 / kappa 0.00——**判真 0 条，7 条编造全部漏判**（如 Q29 把 RadixAttention 说成「按基数分割注意力」、Q38 把 vLLM 的 mori/allgather_reducescatter 说成 SGLang 的 dispatch 模式、Q40 编指标名、Q13 推荐数据并行），只在 Q40 上被词面落地检查抓到 1/7。`beyond_gold` 口径表现好：一致率 0.90 / kappa 0.74。结论：v2 judge 修掉了「资料支持也判编造」的误报，但判编造偏宽——编造率 0.025 是下限不是真值，词面落地与标识符拒答只能补一小块；另发现 Q37 那条「编造」是 judge 误报（诚实回答「SGLang 根因资料中未提及」被判 hallucination，编造出 gold 说法的版本反而判不编造，judge 仍锚在标准答案上）。
 
 ## 上线 / 部署
 

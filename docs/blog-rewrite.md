@@ -170,7 +170,7 @@ python eval/run.py --answer api --judge api --name m2-rewrite-refuse
 
 ## 三、20 条独立复核：judge v2 修了误报，但漏掉了全部 7 条概念性编造
 
-校准一直没做，这次用 `_calib_20.json`（M3 时期抽的 20 条，含检索命中/未中、旧 judge 判了和没判的）做一次**独立复核**：由 Claude 对照资料原文逐条标 `human_halluc`（资料不支持或矛盾的具体事实/结论）和 `human_beyond`（资料支持、超出标准答案的正确内容）——**是 AI 独立复核，不是人工标注**，脚本 `_calib_score.py` 复算：
+校准一直没做，这次用 `eval/calib_20.json`（M3 时期抽的 20 条，含检索命中/未中、旧 judge 判了和没判的）做一次**独立复核**：由 Claude 对照资料原文逐条标 `human_halluc`（资料不支持或矛盾的具体事实/结论）和 `human_beyond`（资料支持、超出标准答案的正确内容）——**是 AI 独立复核，不是人工标注**，脚本 `eval/calib_score.py` 复算：
 
 | 口径 | 一致率 | kappa | 判真条数 | 复核判真 |
 |---|---|---|---|---|

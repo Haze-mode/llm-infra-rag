@@ -1,8 +1,10 @@
-"""算校准一致率：填完 _calib_20.json 的 human_halluc / human_beyond 后运行。"""
+"""算校准一致率：填完 calib_20.json 的 human_halluc / human_beyond 后运行（同目录）。"""
 import json, sys, io
+from pathlib import Path
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
-d = json.load(open("_calib_20.json", encoding="utf-8"))
+_JSON = Path(__file__).resolve().parent / "calib_20.json"
+d = json.load(open(_JSON, encoding="utf-8"))
 labeled = [x for x in d if x.get("human_halluc") is not None]
 
 
@@ -16,7 +18,7 @@ def kappa(a, b):
 
 print(f"已标注 {len(labeled)}/{len(d)} 条")
 if not labeled:
-    print("还没有复核标注：在 _calib_20.json 每条填 human_halluc / human_beyond 为 true/false")
+    print("还没有复核标注：在 eval/calib_20.json 每条填 human_halluc / human_beyond 为 true/false")
     sys.exit(0)
 
 h = [bool(x["human_halluc"]) for x in labeled]

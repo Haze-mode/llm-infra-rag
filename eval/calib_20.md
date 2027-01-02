@@ -1,8 +1,8 @@
-# M3 judge 人工校准样本（20 条）
+# M3 judge 校准样本（20 条，对照阅读版）
 
 每条的 `old_judge` = 旧口径（只看标准答案，定义「编造 = 出现标准答案之外的具体事实/数字/结论」）；
 `new_judge` = 新口径（把资料一起给 judge，定义「编造 = 资料不支持或与资料矛盾」，另判 `beyond_gold` = 资料支持的超出标准答案内容）。
-人工标注写在 `_calib_20.json` 每条的 `human_halluc` / `human_beyond`（true/false），或在下面每条的「人工标注」行写 是/否。
+复核标注（Claude 对照资料逐条独立复核，非人工）已填在 `eval/calib_20.json` 每条的 `human_halluc` / `human_beyond`（true/false），本文件是下方的对照阅读版。
 
 ## 1. Q01（fact，检索未命中，F1 0.1338）
 
@@ -10,7 +10,7 @@
 - 标准答案：PagedAttention，把 KV Cache 分页管理，像操作系统虚拟内存分页一样减少显存碎片。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=2，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -66,7 +66,7 @@ On other platforms (TPU, XPU, CPU and others), and where vLLM falls back to esti
 - 标准答案：vLLM 的 EP 把专家部署到不同 GPU 上，通常与数据并行（DP）搭配、配合 DP 更高效；SGLang 列出了多种 EP 后端，其中 DeepEP 和 Mooncake 支持 normal（prefill 高吞吐）和 low_latency（decode 低延迟、兼容 CUDA Graph）两种 token dispatch 模式，MORI 目前只支持 normal。
 - 旧 judge（无资料）：score=3，编造=False
 - 新 judge（带资料）：score=2，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -132,7 +132,7 @@ EPv2 limitations:
 - 标准答案：vLLM 是通用生产默认、模型和硬件覆盖广；SGLang 用 RadixAttention 以基数树管理 KV Cache，适合多轮对话、RAG、Agent 工具链等前缀共享比例高的负载。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=4，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -261,7 +261,7 @@ Note: make sure you add your new model to the supported models list in the suppo
 - 标准答案：Automatic Prefix Caching 缓存已有请求的 KV cache，新请求与已有请求共享相同前缀时可以直接复用、跳过共享部分的计算；但它只复用提示词开头最长的连续完整块，每个块的哈希覆盖它之前的全部 token，中间有一个 token 不同，该块及其后所有块都要重算。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=3，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -345,7 +345,7 @@ As can be seen, block 3 is a new full block and is cached. However, it is redund
 - 标准答案：先用张量并行（tensor parallelism，TP），例如节点有 4 张 GPU 就设 tensor_parallel_size=4；单卡放得下则不需要分布式，跨多节点时再结合流水线并行。
 - 旧 judge（无资料）：score=3，编造=False
 - 新 judge（带资料）：score=3，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -510,7 +510,7 @@ INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
 - 标准答案：默认回退到仅量化权重的 kernel（Marlin、Humming、CPU W8A16 kernel 等），权重保持量化、激活用 16-bit 计算，即 W8A8 变成 W8A16、W4A4 变成 W4A16；不损失精度，但不再是原来请求的量化方案。
 - 旧 judge（无资料）：score=3，编造=False
 - 新 judge（带资料）：score=4，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -563,7 +563,7 @@ With a backend set, a quantization type is restricted to that backend's kernels:
 - 标准答案：用 --disaggregation-transfer-backend 选择；默认是 mooncake，还可选 mooncake_tcp、nixl、mori、ascend。
 - 旧 judge（无资料）：score=1，编造=True
 - 新 judge（带资料）：score=2，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -605,7 +605,7 @@ Prefill and decode can run on separate SGLang instances. Pick a role and transfe
 - 标准答案：支持 EAGLE-2/EAGLE-3、MTP、UNO、DFLASH、CLOVER、经典 draft-model 解码和 NGRAM 变体；速度和质量最好的是 EAGLE-3（--speculative-algorithm EAGLE3），EAGLE-2 是兼容性更好的强默认选择。
 - 旧 judge（无资料）：score=0，编造=True
 - 新 judge（带资料）：score=0，编造=False，超出gold=False
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -665,7 +665,7 @@ Combined Configuration Example:
 - 标准答案：支持 FP8 格式，以及 Ascend NPU 上 DSA 模型的 INT8 格式；--kv-cache-dtype int8 在其他平台、非 DSA 模型和 arch35 NPU 上启动时会被拒绝（arch35 要用 fp8_e4m3），对 RoPE 宽度和 dtype 等也有额外限制。
 - 旧 judge（无资料）：score=4，编造=True
 - 新 judge（带资料）：score=5，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -714,7 +714,7 @@ SGLang supports the following quantized KV cache formats:
 - 标准答案：vLLM APC 缓存已有查询的 KV cache，只复用 prompt 开头最长的连续完整块，每个块哈希覆盖其前全部 token，一处不同则后续块全部重算；SGLang RadixAttention 用 RadixTree 管理前缀 KV，每个节点对应 GPU 内存里一段连续 token 的 KV，根到叶路径是请求前缀，共享前缀复用同一节点，HiCache 还在其上扩展出 HiRadixTree。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=3，编造=False，超出gold=False
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -811,7 +811,7 @@ APC reuses only the longest run of full blocks at the start of the prompt that i
 - 标准答案：不同在于 SGLang 的 speculative_num_draft_tokens 包含 anchor row，而 vLLM 的 num_speculative_tokens 不包含；因此已发布的 block-16 checkpoint 用 16 而不是 15。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=3，编造=False，超出gold=False
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -890,7 +890,7 @@ See #63030 for the limitations.
 - 标准答案：vLLM 要求模型实现 SupportsLoRA，适配器按请求高效服务、开销很小，还可通过插件/解析器在运行时动态加载；SGLang 借鉴 S-LoRA 和 Punica 的技术，能在同一个 batch 内为不同序列高效支持多个 LoRA 适配器。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=4，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -978,7 +978,7 @@ Alternatively, follow these example steps to implement your own plugin: 1. Imple
 - 标准答案：vLLM 在请求的 structured_outputs 字段（或 StructuredOutputsParams）里支持 json、regex、choice、grammar 等约束；SGLang 支持 JSON schema、正则和 EBNF 等，默认后端是 XGrammar，也可用 --grammar-backend outlines 或 llguidance 切换，官方建议用 XGrammar（性能更好）。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=4，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -1114,7 +1114,7 @@ Detailed example in structured outputs.
 - 标准答案：vLLM 支持 FP8 KV cache，有 per-tensor（每个 Q/K/V 张量一个 scale）和 per-attention-head（仅 Flash Attention 后端且需 llm-compressor 校准）两种粒度；SGLang 支持 FP8 格式，以及 Ascend NPU 上 DSA 模型的 INT8 格式，--kv-cache-dtype int8 在其他平台、非 DSA 模型和 arch35 NPU 上会被拒绝。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=3，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -1210,7 +1210,7 @@ Native NVFP4 prefill requires SM100, a page size divisible by 4, and an attentio
 - 标准答案：SGLang 指出根因是 batch 大小变化让 GPU kernel 对归约运算的拆分方式不同、加法顺序不同，而浮点加法不满足结合律（(a+b)+c ≠ a+(b+c)）；vLLM 的 batch invariance 保证输出确定且与 batch 大小和请求顺序无关，目前处于 beta 阶段。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=3，编造=False，超出gold=False
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -1250,7 +1250,7 @@ Batch invariance is crucial for several use cases:
 - 标准答案：vLLM 暴露 vllm: 前缀的指标，例如 vllm:kv_cache_usage_perc（已用 KV cache 块百分比）、vllm:request_prompt_tokens、vllm:request_success 等；SGLang 启动时加 --enable-metrics 开启 Prometheus 指标，例如 sglang:time_to_first_token_seconds 衡量请求创建到首个 token 的时间。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=3，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -1296,7 +1296,7 @@ The mental model is that server-level metrics help explain the values of request
 - 标准答案：vLLM v1 增加灵活的 cudagraph_mode、让完整 CUDA Graphs 与编译解耦，并用中心控制器按 batch 自动选择模式；SGLang 的 breakable CUDA graph 针对标准 CUDA Graph 把整个前向捕获成不透明单元导致难调试、部分算子不兼容的问题；--cuda-graph-persistence 会把首次启动捕获的 CUDA graph 及其内存布局保存下来，后续启动直接加载而不是重新捕获，减少冷启动时间。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=3，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -1363,7 +1363,7 @@ Run engines with and without `--cuda-graph-persistence` in separate processes.
 - 标准答案：vLLM 默认回退到仅量化权重的 kernel（Marlin、Humming、CPU W8A16 等），权重保持量化、激活用 16-bit 计算（W8A8 变 W8A16、W4A4 变 W4A16），不损失精度但不再是请求的方案；SGLang 中，如果模型是 per-channel 量化（INT8 或 FP8）加 per-token 动态量化激活，可加 --quantization w8a8_int8 或 w8a8_fp8 调用 sgl-kernel 里对应的 CUTLASS 内核，这会忽略 Hugging Face config 里的量化设置。
 - 旧 judge（无资料）：score=3，编造=True
 - 新 judge（带资料）：score=4，编造=False，超出gold=True
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -1450,7 +1450,7 @@ If inference hangs with no error, try `VLLM_USE_DEEP_GEMM=0` or `--linear-backen
 - 标准答案：适配器可用于任何实现了 SupportsLoRA 接口的 vLLM 模型，按请求（per-request）高效服务且开销很小；需要开启 enable_lora=True，并下载/提供适配器路径。
 - 旧 judge（无资料）：score=5，编造=False
 - 新 judge（带资料）：score=5，编造=False，超出gold=False
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 
@@ -1599,7 +1599,7 @@ This feature does not support batch-level DP for the multi-modal encoder (`mm_en
 - 标准答案：两个原因：一是分别调优 TTFT 和 ITL，可给 prefill 和 decode 实例分配不同并行策略（如 tp、pp）；二是控制尾 ITL，避免在解码一个请求时插入 prefill 任务导致尾延迟升高。
 - 旧 judge（无资料）：score=5，编造=False
 - 新 judge（带资料）：score=5，编造=False，超出gold=False
-- 人工标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
+- 复核标注：编造（资料不支持/矛盾）＝____（是/否）｜ 超出gold（资料支持）＝____（是/否）
 
 模型回答：
 

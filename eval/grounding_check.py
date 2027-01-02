@@ -1,13 +1,14 @@
 """最简单的落地检查：回答里的数字和英文术语，逐个回查资料原文。
 
-用法：python _grounding_check.py [items.json]
-默认读 _calib_20.json（每条需有 pred / context，可选 new_judge）。
+用法：python eval/grounding_check.py [items.json]
+默认读同目录的 calib_20.json（每条需有 pred / context，可选 new_judge）。
 标出「回答里出现了、资料里找不到」的词，作为 judge 之外的二手参考。
 """
 import io
 import json
 import re
 import sys
+from pathlib import Path
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
@@ -37,7 +38,7 @@ def missing_terms(pred: str, context: str):
 
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else "_calib_20.json"
+    path = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parent / "calib_20.json")
     items = json.load(open(path, encoding="utf-8"))
     flagged = 0
     print(f"落地检查：{path}（{len(items)} 条）——回答里出现、资料里找不到的数字/英文术语\n")
