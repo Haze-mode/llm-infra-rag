@@ -2,16 +2,21 @@
 
 用法：python app/server.py   （默认 http://127.0.0.1:8000）
 """
+import importlib.util
 import os
-import sys
 import time
 from pathlib import Path
 from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "eval"))
+_RUN_PY = ROOT / "eval" / "run.py"
+if not _RUN_PY.is_file():
+    raise SystemExit(f"找不到 {_RUN_PY}：请在仓库根目录运行 python app/server.py")
 
-import run as rag  # noqa: E402
+_spec = importlib.util.spec_from_file_location("rag_run", _RUN_PY)
+rag = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rag)
+
 from fastapi import FastAPI  # noqa: E402
 from fastapi.responses import FileResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
