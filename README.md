@@ -37,7 +37,7 @@ llm-infra-rag/
 │   ├── server.py          # M4 demo：FastAPI POST /ask（检索 + 生成）
 │   └── static/index.html  # demo 单页：提问 → 回答 + top-3 来源 + 耗时
 ├── site/index.html        # 项目复盘站点（单文件，gh-pages 分支同款）
-├── Dockerfile             # demo 容器（.dockerignore 排除 .env / 语料备份等）
+├── Dockerfile             # demo 容器（python:3.14-slim；.dockerignore 排除 .env / 语料备份等）
 ├── .env.example           # API 配置模板（复制为 .env）
 ├── corpus/                # 语料、chunk、父节与向量（.gitignore，不入库）
 ├── docs/
@@ -54,7 +54,7 @@ llm-infra-rag/
 ## 快速开始（Windows PowerShell）
 
 ```powershell
-python -m venv .venv
+python -m venv .venv          # 已验证环境：Python 3.14（requirements.txt 按此锁定版本）
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
@@ -84,7 +84,6 @@ python eval/run.py --search "PagedAttention"
 python eval/run.py --retriever vector --search "分块预填充"
 
 # 7) M4 demo：FastAPI + 单页（默认 http://127.0.0.1:8000）
-pip install fastapi uvicorn
 python app/server.py
 ```
 
@@ -175,10 +174,12 @@ docker run --rm -p 8000:8000 --env-file .env -e HOST=0.0.0.0 <registry>/llm-infr
 # 浏览器打开 http://127.0.0.1:8000
 ```
 
+- 基础镜像 `python:3.14-slim`，与本地 venv（Python 3.14）对齐；依赖版本全部锁定在 `requirements.txt`；
+- 构建默认走 SJTU 国内镜像（`PIP_INDEX_URL=https://mirror.sjtu.edu.cn/pypi/web/simple`，`TORCH_CPU_INDEX_URL=https://mirror.sjtu.edu.cn/pytorch-wheels/cpu`，可用 `--build-arg` 覆盖）。没用阿里云是因为 pip 只支持 HTTP/1.1，阿里云对 HTTP/1.1 限速到 ~100KB/s；torch 走 CPU 源装 `torch==2.16.0+cpu`，避免默认 CUDA wheel；
+- 已实测（2027-01-03）：`docker build` 成功（镜像 2.39GB），容器挂载本地 Hugging Face 缓存 + `HF_HUB_OFFLINE=1` 启动，`GET /` 返回 200，`POST /ask` 加载 e5-base + bge-reranker-v2-m3 并从 `corpus/` 返回 top-3 来源与置信分；
 - `.dockerignore` 排除了 `.env`、语料备份与缓存；容器里 API 配置只走环境变量（`OPENAI_API_KEY` / `OPENAI_BASE_URL` / `MODEL_NAME`，模板见 `.env.example`）；
 - 监听地址用环境变量 `HOST` / `PORT`（本地默认 127.0.0.1:8000）；
-- 首次启动会下载 embedding 与 rerank 模型（约 3GB），CPU 上 rerank 每题约 1 分钟，demo 定位是演示，不适合高并发；
-- 完整依赖：`fastapi`、`uvicorn` 已在 `requirements.txt`。
+- 模型不在镜像里：首次启动会下载 embedding 与 rerank 模型（约 3GB；国内可加 `-e HF_ENDPOINT=https://hf-mirror.com`），也可以挂载已有缓存免下载：`-v ~/.cache/huggingface:/root/.cache/huggingface:ro -e HF_HUB_OFFLINE=1`；CPU 上 rerank 每题约 1 分钟，demo 定位是演示，不适合高并发。
 
 ## 下一步
 

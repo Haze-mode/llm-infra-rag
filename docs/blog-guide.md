@@ -105,7 +105,7 @@
 - **judge 偏宽**：20 条 AI 独立复核（`eval/calib_20.json`，**Claude 独立复核，不是人工标注**）发现 judge v2 把 7 条编造全漏判（κ 0.00）；`beyond_gold` 口径 κ 0.74 可用。编造率 0.025 是下限不是真值；Q37 那条「编造」经复测是 judge 误报。
 - **两道拒答闸门各有边界**：低置信阈值只挡域外问题（是域外拒答闸门，不是检索质量计）；标识符拒答只挡「编造参数名/指标名」这类最硬的编造，概念性编造挡不住。
 - **bge-m3 对照**（[blog-launch](blog-launch.md)）：换更强的向量模型后纯检索器向量从 0.325 翻倍到 0.775，但默认配置打平 0.8500（未命中的 6 题都一样），且置信阈值与边界题重叠分不开，所以默认 embedding 仍为 e5-base。
-- **Dockerfile 写了还没 build 过**（本机 Docker daemon 没开）；gh-pages 站点需在仓库 Settings → Pages 手动开启一次。
+- **Docker 镜像已实测 build 通过**（python:3.14-slim，镜像 2.39GB，容器挂载 HF 缓存离线启动后 `/ask` 正常）；模型不打进镜像，首次启动需下载约 3GB 或挂载缓存。gh-pages 站点需在仓库 Settings → Pages 手动开启一次。
 
 ## 系列怎么读
 

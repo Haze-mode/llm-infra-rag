@@ -55,7 +55,7 @@ judge 还是锚在标准答案上：回答里出现「SGLang」、标准答案�
 ## 四、上线：GitHub Pages + Dockerfile，加上几处小修
 
 - **站点**：`site/index.html`（单文件）推到 `gh-pages` 分支（旧版 git 没有 `worktree add --orphan`，用 detached worktree + `checkout --orphan` 建了只含 `index.html` 的孤儿分支）。仓库 Settings → Pages → Deploy from a branch（`gh-pages` / root）开启一次即可。后续更新：`cp site/index.html .gh-pages/index.html && git -C .gh-pages commit && git -C .gh-pages push`。
-- **Demo 容器**：新增 `Dockerfile`（python:3.11-slim，装依赖后 COPY `app/`、`eval/run.py`、`eval/config.json`、`corpus/`）、`.dockerignore`（排除 `.env`、`_tmp_*`、`corpus/raw`、语料备份和缓存）、`.env.example`；`app/server.py` 监听地址改环境变量 `HOST` / `PORT`（本地默认 127.0.0.1:8000，容器里 `HOST=0.0.0.0`）。**诚实备注**：本机 Docker Desktop 没开，`docker build` 还没实测，上面是设计稿；`corpus/` 不入库，需本地先生成语料再 build。
+- **Demo 容器**：新增 `Dockerfile`（python:3.14-slim，与本地 venv 对齐；依赖版本锁定在 `requirements.txt`；`pip install` 默认走 SJTU 国内镜像，torch 走 CPU 源装 `torch==2.16.0+cpu`；COPY `app/`、`eval/run.py`、`eval/config.json`、`corpus/`）、`.dockerignore`（排除 `.env`、`_tmp_*`、`corpus/raw`、语料备份和缓存）、`.env.example`；`app/server.py` 监听地址改环境变量 `HOST` / `PORT`（本地默认 127.0.0.1:8000，容器里 `HOST=0.0.0.0`）。**备注**：写这篇时 Docker Desktop 没开、还没实测；后来（2027-01-03）实际 build 通过（镜像 2.39GB），容器离线挂缓存起服务，`/ask` 正常返回来源与置信分。构建时发现一个小坑：pip 只走 HTTP/1.1，阿里云镜像对 HTTP/1.1 限速到 ~100KB/s，换 SJTU 镜像才快；`corpus/` 不入库，需本地先生成语料再 build。
 - **Demo 冒烟测试**：FastAPI `TestClient` 注入假回答验证两道闸门——正常回答原样透传；回答里出现 `FAKE_ENV_VAR`、`FP4` 这类资料里没有的标识符时拒答并返回 `grounding_terms`。真起服务测 `/ask`：问「vLLM 的自动前缀缓存…」，7.8 秒返回答案 + top-3 来源 + 置信分 1.0（检索命中缓存 3ms，生成 5.4s，glm-4-flash 正常）。
 - **顺手修的坑**：① `app/server.py` 改成用 `importlib` 按文件路径显式加载 `eval/run.py`，不再依赖 `sys.path`（之前在某些 IDE 配置下报 `No module named 'run'`）；② 目录整理：校准三件套（`calib_20.json` / `calib_20.md` / `calib_score.py`）和 `grounding_check.py` 收进 `eval/`，脚本按自身路径找数据；`.gitignore` 忽略 `_tmp_*` 和 `.gh-pages/`。
 
@@ -117,5 +117,5 @@ python eval/run.py --name m2-bge-m3-rewrite
 1. **判 judge 靠不靠谱，先做小样本复核**：20 条就够暴露「偏宽」——v2 换了口径后 7 条概念性编造全漏（κ 0.00），而 `beyond_gold` 口径 κ 0.74 可用；**编造率这类指标要标明口径和下限**。
 2. **AI 复核也要写清楚是 AI**：复核标签不是人工标注，一致性数字只能说明「judge 和复核者分歧多大」，不能冒充 ground truth。
 3. **确定性闸门要收窄才有精度**：同样一个 `ungrounded_terms`，全量拒答会被品牌名误杀，只留「标识符类」就变成高精度低召回的安全网——记录 0 触发也是结果，比虚报拦截率诚实。
-4. **上线先把「能跑」验证掉**：TestClient 冒烟测两道拒答闸门 + 真起服务测一次 `/ask`；Dockerfile 没构建过就明说没构建过。
+4. **上线先把「能跑」验证掉**：TestClient 冒烟测两道拒答闸门 + 真起服务测一次 `/ask`；Dockerfile 没构建过就明说没构建过（后来已补 build 实测）。
 5. **换更强的向量模型会改变系统的最优点**：bge-m3 让纯向量翻倍，也让 BM25 的融合从帮手变成拖累——每一步变化都要重跑全量对照，不能只换零件不看组合。
