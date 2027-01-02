@@ -11,6 +11,7 @@
 - [docs/blog-idf-pitfall.md](docs/blog-idf-pitfall.md)：12 个中文 chunk 的 IDF 离群坑（BM25 0.1250 → 0.3000）
 - [docs/blog-m3-judge.md](docs/blog-m3-judge.md)：M3 第一次真跑：F1 0.38、编造率 0.45 → 0.05 的 judge 口径修正
 - [docs/blog-rewrite.md](docs/blog-rewrite.md)：简明 prompt、词面落地检查、查询改写、低置信拒答：Hit@3 0.675 → 0.85
+- [docs/blog-launch.md](docs/blog-launch.md)：上线准备记：judge 20 条复核、标识符落地拒答、Pages/Docker 部署、换 bge-m3 embedding 对照
 
 ## 目录
 
@@ -44,7 +45,8 @@ llm-infra-rag/
 │   ├── blog-rechunk.md    # 博客：小切检索、大切作答（重切后 0.7000）
 │   ├── blog-idf-pitfall.md # 博客：12 个中文 chunk 的 IDF 坑
 │   ├── blog-m3-judge.md   # 博客：M3 生成评测与 judge 口径修正
-│   └── blog-rewrite.md    # 博客：简明 prompt / 落地检查 / 查询改写 / 低置信拒答
+│   ├── blog-rewrite.md    # 博客：简明 prompt / 落地检查 / 查询改写 / 低置信拒答
+│   └── blog-launch.md     # 博客：judge 复核 / 标识符拒答 / 部署 / bge-m3 对照
 └── requirements.txt
 ```
 
