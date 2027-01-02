@@ -2,7 +2,7 @@
 
 以 vLLM / SGLang 官方文档为语料，自建 50 题中英跨语言评测集，逐项对比检索与生成优化的效果。
 
-当前进度：**M2 rerank + 查询改写已完成**（hybrid + bge-reranker-v2-m3，Hit@3 0.6750；加「中文问题→英文检索词」改写后 Hit@3 **0.8500**、答案 F1 **0.5620**、编造率 0.025）；**M3 生成评测已完成**（glm-4-flash：judge 带资料口径，编造率 0.05；SYSTEM_PROMPT 改简明回答后答案 F1 0.5046、边界拒答 10/10）；**M4 FastAPI demo 已完成**（`python app/server.py`）。
+当前进度：**默认配置 = hybrid + bge-reranker-v2-m3 + 查询改写（rewrite=llm）+ 低置信拒答（min_rerank_score 0.93）**，Hit@3 **0.8500**（34/40；纯检索器对照 0.6750）、答案 F1 **0.5620**、边界拒答 10/10、judge 均分 3.825、编造率 0.025（1/40：Q37）、低置信拒答率 0.20（10/50，全是 boundary）；**M4 FastAPI demo 已完成**（`python app/server.py`，页面显示置信分与拒答）。
 
 完整实验记录（博客）：
 - [docs/blog-m0.md](docs/blog-m0.md)：先造尺子 + BM25 基线（M0）
@@ -10,6 +10,7 @@
 - [docs/blog-rechunk.md](docs/blog-rechunk.md)：小切检索、大切作答：重切语料（0.6000 → 0.7000）
 - [docs/blog-idf-pitfall.md](docs/blog-idf-pitfall.md)：12 个中文 chunk 的 IDF 离群坑（BM25 0.1250 → 0.3000）
 - [docs/blog-m3-judge.md](docs/blog-m3-judge.md)：M3 第一次真跑：F1 0.38、编造率 0.45 → 0.05 的 judge 口径修正
+- [docs/blog-rewrite.md](docs/blog-rewrite.md)：简明 prompt、词面落地检查、查询改写、低置信拒答：Hit@3 0.675 → 0.85
 
 ## 目录
 
@@ -21,8 +22,8 @@ llm-infra-rag/
 │   └── embed.py           # chunk 向量化（corpus/embeddings.npy）
 ├── eval/
 │   ├── questions.json     # 50 题评测集（fact 25 / compare 15 / boundary 10）
-│   ├── config.json        # 默认评测配置（retriever / rerank / topk / rewrite / answer / judge）
-│   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 查询改写/rerank/生成/判分 + 历史对比
+│   ├── config.json        # 默认评测配置（retriever / rerank / topk / rewrite / min_rerank_score / answer / judge）
+│   ├── run.py             # 一键评测：bm25/vector/hybrid + 可选 查询改写/rerank/低置信拒答/生成/判分 + 历史对比
 │   ├── history.jsonl      # 每次评测结果（自动追加）
 │   ├── retrieval_cache.json  # 检索结果缓存（.gitignore，删掉可强制重算）
 │   └── rewrite_cache.json    # 查询改写缓存（.gitignore，删掉可重算）
@@ -35,7 +36,8 @@ llm-infra-rag/
 │   ├── blog.md            # 博客：从 BM25 到 Rerank（旧切分）
 │   ├── blog-rechunk.md    # 博客：小切检索、大切作答（重切后 0.7000）
 │   ├── blog-idf-pitfall.md # 博客：12 个中文 chunk 的 IDF 坑
-│   └── blog-m3-judge.md   # 博客：M3 生成评测与 judge 口径修正
+│   ├── blog-m3-judge.md   # 博客：M3 生成评测与 judge 口径修正
+│   └── blog-rewrite.md    # 博客：简明 prompt / 落地检查 / 查询改写 / 低置信拒答
 └── requirements.txt
 ```
 
@@ -60,8 +62,9 @@ python scripts/embed.py
 python eval/run.py --retriever vector --rerank none --topk 3 --name m1-vector-e5
 python eval/run.py --retriever hybrid --rerank none --topk 3 --name m1-hybrid-e5
 
-# 5) 默认配置（M2 + 查询改写）：eval/config.json 指定 hybrid + bge-reranker-v2-m3 + rewrite=llm，
-#    直接运行即可；rewrite 要调 API（见下方「完整评测」，没配 .env 会自动跳过并提示）
+# 5) 默认配置（M2 + 查询改写 + 低置信拒答）：eval/config.json 指定 hybrid + bge-reranker-v2-m3
+#    + rewrite=llm + min_rerank_score=0.93，直接运行即可；rewrite 要调 API（见下方「完整评测」，
+#    没配 .env 会自动跳过并提示）；rerank 最高分低于 0.93 直接拒答「不知道」
 #    （首次会下 rerank 模型约 2.2GB，之后走本地缓存）
 python eval/run.py
 python eval/run.py --rewrite none --name m2-hybrid-bge-rerank
@@ -75,7 +78,7 @@ pip install fastapi uvicorn
 python app/server.py
 ```
 
-检索结果会缓存到 `eval/retrieval_cache.json`（不入库），查询改写结果缓存在 `eval/rewrite_cache.json`（不入库）：CPU 上 rerank 每题约 1 分钟，同一配置第一次跑 50 题要慢慢算完，之后重复运行（包括只改 `--answer` / `--judge`）直接读缓存，秒出。删掉缓存文件可强制重算。
+检索结果会缓存到 `eval/retrieval_cache.json`（不入库，每条含 rerank 置信分），查询改写结果缓存在 `eval/rewrite_cache.json`（不入库）：CPU 上 rerank 每题约 1 分钟，同一配置第一次跑 50 题要慢慢算完，之后重复运行（包括只改 `--answer` / `--judge`）直接读缓存，秒出。删掉缓存文件可强制重算。
 
 ## 切分说明
 
@@ -122,6 +125,8 @@ M3 生成评测（默认检索配置 + `--answer api --judge api`，glm-4-flash 
 
 随后两个小实验（都已合入，默认生效）：① `SYSTEM_PROMPT` 要求简明回答 → 答案 F1 **0.5046**（命中题 0.557 / 未中题 0.396），边界拒答 10/10，judge 均分 3.50（5:10 / 4:13 / 3:10 / 2:4 / 0:3），编造率 0.10（4 条全在检索未中的题：Q01、Q24、Q25、Q36，均为编造参数名/错答），超出标准答案率 0.325；② 词面落地检查（回答里的数字/英文术语回查资料原文）→ `grounding_suspect_rate`：简明前 0.3000、简明后 0.1500，抓到 judge 漏判的 Q40 编造指标名，也有 `SGLang`/`vLLM` 通用词误报，只作第二信号。
 
+低置信拒答（已合入，`config.json` 默认 `min_rerank_score: 0.93`）：rerank 池内最高分记作置信分（`Retriever.search_with_conf`，随检索缓存落盘 `version: 2`），低于阈值直接返回「不知道」、不调用生成 API；`run_eval` 多记 `refused_rate`（分母 50），demo `app/server.py` 同逻辑并在页面显示「置信 0.xx」。校准（50 题）：计分题置信分 0.934–1.000，boundary 0.239–0.918，取缝中间的 0.93。真跑（`--answer api --judge api --name m2-rewrite-refuse`）：低置信拒答率 **0.20**（10/50，全是 boundary），计分题 0/40 被误拒；Hit@3 0.8500、答案 F1 0.5620、边界拒答 10/10、judge 均分 3.825、编造率 0.025 均不变。诚实记一笔：唯一编造 Q37 置信分 0.99 没被阈值拦住——rerank 置信只量检索相关性，不量生成是否离开资料（Q37 落在词面落地检查上）；这套题上阈值是域外拒答闸门（省掉 10 次生成调用），不是检索质量计。详见 [docs/blog-rewrite.md](docs/blog-rewrite.md)。
+
 ## 完整评测（需要 OpenAI 兼容 API）
 
 ```powershell
@@ -133,16 +138,16 @@ python eval/run.py --retriever bm25 --rerank none --answer api --judge api --nam
 
 也可以不设环境变量，在项目根目录建 `.env` 写这三行（`OPENAI_API_KEY=...`、`OPENAI_BASE_URL=...`、`MODEL_NAME=...`），`run.py` 启动时自动读取；`.env` 已加入 `.gitignore` 不会提交，同名环境变量优先于 `.env`。
 
-`--retriever` / `--rerank` / `--topk` / `--rewrite` 等的默认值来自 `eval/config.json`（当前为 M2 + 查询改写配置），命令行参数优先于配置文件。
+`--retriever` / `--rerank` / `--topk` / `--rewrite` / `--min-rerank-score` 等的默认值来自 `eval/config.json`（当前为 M2 + 查询改写 + 低置信拒答 0.93 配置），命令行参数优先于配置文件；`min_rerank_score: null` 关闭拒答阈值。
 `--answer api` 生成答案并算字符 F1 / boundary 拒答率；`--judge api` 额外让模型评 0–5 分、判断是否编造（资料不支持或与资料矛盾）以及是否超出标准答案（资料支持但比 gold 更详细）。
 
 ## 下一步
 
-- M1 / M2 已完成：向量检索 + RRF 混合 + cross-encoder rerank + 查询改写（Hit@3 0.8500）
+- M1 / M2 已完成：向量检索 + RRF 混合 + cross-encoder rerank + 查询改写（Hit@3 0.8500）+ 低置信拒答（min_rerank_score 0.93）
 - 切分重做（结构感知 + 父子块）已完成；BM25 中文停用词过滤已修
-- M3 已完成：生成评测 + judge 带资料口径 v2 + 词面落地检查；SYSTEM_PROMPT 简明回答实验 F1 0.5046
-- M4 已完成：FastAPI + demo 页（`python app/server.py` → http://127.0.0.1:8000）
-- 可选：低置信拒答（rerank top-1 分数阈值）；换 bge-m3 embedding；人工标 20 条校准 judge；把改写/简明回答/落地检查实验补进博客/站点
+- M3 已完成：生成评测 + judge 带资料口径 v2 + 词面落地检查；SYSTEM_PROMPT 简明回答（F1 0.5620）
+- M4 已完成：FastAPI + demo 页（`python app/server.py` → http://127.0.0.1:8000，含置信分与拒答）
+- 下一步（可选）：换 bge-m3 embedding 做纯检索器跨语言对照；把落地信号并入拒答；人工标 20 条校准 judge
 
 ## 版权
 

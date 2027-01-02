@@ -222,6 +222,7 @@
     var parts = [];
     if (t.retrieval_ms != null) parts.push("检索 " + t.retrieval_ms + " ms");
     if (t.generate_ms != null) parts.push("生成 " + t.generate_ms + " ms");
+    if (data.confidence != null) parts.push("置信 " + data.confidence);
     if (data.model) parts.push(data.model);
     parts.push("来源 " + ((data.sources || []).length) + " 条");
     metaEl.textContent = parts.join(" · ");

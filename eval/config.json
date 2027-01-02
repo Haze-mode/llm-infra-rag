@@ -3,6 +3,7 @@
   "rerank": "BAAI/bge-reranker-v2-m3",
   "topk": 3,
   "rewrite": "llm",
+  "min_rerank_score": 0.93,
   "answer": "none",
   "judge": "none"
 }

@@ -58,6 +58,7 @@ DEFAULT_CONFIG = {
     "rerank": "BAAI/bge-reranker-v2-m3",
     "topk": 3,
     "rewrite": "llm",
+    "min_rerank_score": None,
     "answer": "none",
     "judge": "none",
 }
@@ -81,6 +82,8 @@ def load_config():
     ):
         if cfg[key] not in allowed:
             raise SystemExit(f"eval/config.json 里 {key}={cfg[key]!r} 不合法，可选：{', '.join(allowed)}")
+    if cfg["min_rerank_score"] is not None and not isinstance(cfg["min_rerank_score"], (int, float)):
+        raise SystemExit("eval/config.json 里 min_rerank_score 应为数字或 null")
     return cfg
 
 
@@ -212,15 +215,19 @@ class Retriever:
         return rrf_fuse([bm25_rank(self.bm25, query, topn), vec], topn)
 
     def search(self, query: str, topk: int):
+        return self.search_with_conf(query, topk)[0]
+
+    def search_with_conf(self, query: str, topk: int):
+        """返回 (chunks, 置信分)。置信分 = rerank 池内最高分；无 rerank 时为 None。"""
         if self.reranker is None:
             order = self._base_order(query, max(topk * 10, 50))[:topk]
-        else:
-            pool = self._base_order(query, self.RERANK_POOL)
-            pairs = [(query, f"{self.chunks[i]['title']}\n{self.chunks[i]['text']}") for i in pool]
-            scores = self.reranker.predict(pairs)
-            ranked = sorted(zip(pool, scores), key=lambda x: x[1], reverse=True)[:topk]
-            order = [i for i, _ in ranked]
-        return [self.chunks[i] for i in order]
+            return [self.chunks[i] for i in order], None
+        pool = self._base_order(query, self.RERANK_POOL)
+        pairs = [(query, f"{self.chunks[i]['title']}\n{self.chunks[i]['text']}") for i in pool]
+        scores = self.reranker.predict(pairs)
+        ranked = sorted(zip(pool, [float(s) for s in scores]), key=lambda x: x[1], reverse=True)[:topk]
+        order = [i for i, _ in ranked]
+        return [self.chunks[i] for i in order], ranked[0][1]
 
 
 # ---------- 检索缓存 ----------
@@ -232,7 +239,7 @@ class RetrievalCache:
     """
 
     def __init__(self):
-        self.meta = {"version": 1, "rerank_pool": Retriever.RERANK_POOL}
+        self.meta = {"version": 2, "rerank_pool": Retriever.RERANK_POOL}
         st = CHUNKS_PATH.stat()
         self.meta["chunks_size"] = st.st_size
         self.meta["chunks_mtime"] = int(st.st_mtime)
@@ -254,7 +261,7 @@ class RetrievalCache:
     def get(self, retriever, rerank, topk, query):
         return self.entries.get(self._key(retriever, rerank, topk, query))
 
-    def put(self, retriever, rerank, topk, query, ids):
+    def put(self, retriever, rerank, topk, query, entry):
         # 写前先合并磁盘上的最新内容，避免两个进程同时跑时互相覆盖
         merged = {}
         if RETRIEVAL_CACHE_PATH.exists():
@@ -265,7 +272,7 @@ class RetrievalCache:
             except json.JSONDecodeError:
                 pass
         merged.update(self.entries)
-        merged[self._key(retriever, rerank, topk, query)] = ids
+        merged[self._key(retriever, rerank, topk, query)] = entry
         self.entries = merged
         RETRIEVAL_CACHE_PATH.write_text(
             json.dumps({"meta": self.meta, "entries": merged}, ensure_ascii=False),
@@ -285,14 +292,18 @@ class Searcher:
         self._retriever = None
 
     def search(self, query: str, topk: int):
-        ids = self.cache.get(self.retriever_name, self.rerank_model, topk, query)
-        if ids is None:
+        return self.search_with_conf(query, topk)[0]
+
+    def search_with_conf(self, query: str, topk: int):
+        entry = self.cache.get(self.retriever_name, self.rerank_model, topk, query)
+        if entry is None:
             if self._retriever is None:
                 self._retriever = Retriever(self.retriever_name, self.chunks, self.rerank_model)
             print(f"  [检索计算中（缓存未命中，较慢）] {query[:36]}", file=sys.stderr)
-            ids = [c["id"] for c in self._retriever.search(query, topk)]
-            self.cache.put(self.retriever_name, self.rerank_model, topk, query, ids)
-        return [self.by_id[i] for i in ids]
+            chunks, conf = self._retriever.search_with_conf(query, topk)
+            entry = {"ids": [c["id"] for c in chunks], "conf": conf}
+            self.cache.put(self.retriever_name, self.rerank_model, topk, query, entry)
+        return [self.by_id[i] for i in entry["ids"]], entry.get("conf")
 
 
 # ---------- 查询改写（中文问题 -> 英文检索词） ----------
@@ -553,8 +564,10 @@ def run_eval(args):
     f1_scores, judge_scores = [], []
     halluc = beyond = judged = 0
     grounding_total = grounding_suspect = 0
+    refused_total = 0
+    threshold = args.min_rerank_score
 
-    print(f"配置：retriever={args.retriever} rerank={args.rerank or 'none'} topk={args.topk} rewrite={'llm' if rewrite_on else 'none'} answer={args.answer} judge={args.judge}")
+    print(f"配置：retriever={args.retriever} rerank={args.rerank or 'none'} topk={args.topk} rewrite={'llm' if rewrite_on else 'none'} answer={args.answer} judge={args.judge} min_rerank_score={threshold}")
     print(f"评测题：{len(questions)} 道\n")
 
     for q in questions:
@@ -562,10 +575,15 @@ def run_eval(args):
         qtype = q.get("type", "fact")
         question = q["question"]
         search_q = make_search_query(question, client, model) if rewrite_on else question
-        retrieved = searcher.search(search_q, args.topk)
+        retrieved, conf = searcher.search_with_conf(search_q, args.topk)
         ret_ids = [c["id"] for c in retrieved]
+        refused = threshold is not None and conf is not None and conf < threshold
 
         line = f"[{qid}] {qtype} | 检索: " + ", ".join(ret_ids)
+        if conf is not None:
+            line += f" | 置信: {conf:.2f}"
+        if refused:
+            line += f" | 低置信拒答({threshold})"
         gold_ids = q.get("gold_chunk_ids") or []
 
         if qtype != "boundary":
@@ -577,7 +595,11 @@ def run_eval(args):
                 line += " | Hit@K: 未命中"
 
         if args.answer == "api":
-            pred = call_llm(client, model, SYSTEM_PROMPT, build_prompt(question, retrieved))
+            if refused:
+                pred = "不知道"
+                refused_total += 1
+            else:
+                pred = call_llm(client, model, SYSTEM_PROMPT, build_prompt(question, retrieved))
             context = build_context(retrieved)
             if qtype == "boundary":
                 boundary_total += 1
@@ -619,6 +641,7 @@ def run_eval(args):
         "rerank": args.rerank or "none",
         "topk": args.topk,
         "rewrite": "llm" if rewrite_on else "none",
+        "min_rerank_score": threshold,
         "answer": args.answer,
         "judge": args.judge,
     }
@@ -634,6 +657,8 @@ def run_eval(args):
         record["beyond_gold_rate"] = round(beyond / judged, 4)
     if grounding_total:
         record["grounding_suspect_rate"] = round(grounding_suspect / grounding_total, 4)
+    if threshold is not None:
+        record["refused_rate"] = round(refused_total / len(questions), 4)
 
     # 与上一次对比
     prev = None
@@ -657,6 +682,7 @@ def run_eval(args):
         ("hallucination_rate", "编造率"),
         ("beyond_gold_rate", "超出标准答案率"),
         ("grounding_suspect_rate", "落地可疑率"),
+        ("refused_rate", "低置信拒答率"),
     ):
         if key not in record:
             continue
@@ -686,6 +712,12 @@ def main():
         help="cross-encoder 重排模型名，默认值来自 eval/config.json；传 none 关闭重排",
     )
     ap.add_argument("--topk", type=int, default=cfg["topk"])
+    ap.add_argument(
+        "--min-rerank-score",
+        type=float,
+        default=cfg.get("min_rerank_score"),
+        help="rerank 最高分低于该阈值时直接拒答「不知道」；默认值来自 eval/config.json，null 表示关闭",
+    )
     ap.add_argument(
         "--rewrite",
         default=cfg["rewrite"],

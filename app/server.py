@@ -68,7 +68,7 @@ def ask(body: AskBody):
             search_q = rag.make_search_query(question, client, model)
         except Exception:  # noqa: BLE001 改写失败退回原问题检索
             search_q = question
-    retrieved = searcher.search(search_q, topk)
+    retrieved, conf = searcher.search_with_conf(search_q, topk)
     t1 = time.perf_counter()
     res = {
         "sources": [
@@ -82,7 +82,13 @@ def ask(body: AskBody):
         ],
         "timings": {"retrieval_ms": round((t1 - t0) * 1000)},
     }
-    if client is not None:
+    if conf is not None:
+        res["confidence"] = round(float(conf), 3)
+    threshold = cfg.get("min_rerank_score")
+    if threshold is not None and conf is not None and conf < threshold:
+        res["answer"] = "不知道：资料库里没有找到足够相关的资料。"
+        res["refused"] = True
+    elif client is not None:
         try:
             res["answer"] = rag.call_llm(
                 client, model, rag.SYSTEM_PROMPT, rag.build_prompt(question, retrieved)
