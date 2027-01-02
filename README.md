@@ -5,6 +5,7 @@
 当前进度：**默认配置 = hybrid + bge-reranker-v2-m3 + 查询改写（rewrite=llm）+ 低置信拒答（min_rerank_score 0.93）+ 标识符落地拒答（grounding_refuse=true）**，Hit@3 **0.8500**（34/40；纯检索器对照 0.6750）、答案 F1 **0.5620**、边界拒答 10/10、judge 均分 3.825、编造率 0.025（judge v2 口径；20 条独立复核发现该口径偏宽，见下）、低置信拒答率 0.20（10/50，全是 boundary）、标识符落地拒答率 0.00（0/40 触发）；**M4 FastAPI demo 已完成并附 Dockerfile**（`python app/server.py`，页面显示置信分与拒答），**站点已发到 `gh-pages` 分支**（`site/index.html`）。
 
 完整实验记录（博客）：
+- [docs/blog-guide.md](docs/blog-guide.md)：**导读（先读这篇）**：完整流程、数字总表、术语表与诚实边界
 - [docs/blog-m0.md](docs/blog-m0.md)：先造尺子 + BM25 基线（M0）
 - [docs/blog.md](docs/blog.md)：从 BM25 到 Rerank（旧切分，0.3250 → 0.6000）
 - [docs/blog-rechunk.md](docs/blog-rechunk.md)：小切检索、大切作答：重切语料（0.6000 → 0.7000）
@@ -120,13 +121,15 @@ python app/server.py
 |---|---|---|
 | M0 | BM25 + jieba 分词（已过滤中文停用词 / 单字中文 token），top-3 | 0.3000（12/40） |
 | M1 | 向量检索 multilingual-e5-base，top-3 | 0.3250（13/40） |
-| M1 | BM25 + E5 向量 RRF 混合（k=60），top-3 | 0.4250（17/40） |
+| M1 | BM25 + E5 向量 RRF 混合（k=60），top-3 | 0.4500（18/40） |
 | M2 | 混合 top-50 + bge-reranker-v2-m3 cross-encoder 重排，top-3 | 0.6750（27/40） |
 | M2 | 上 + 查询改写（glm-4-flash 把中文问题改写成英文检索词，原文+改写拼接检索），top-3 | 0.8500（34/40） |
 
 说明：40 道非 boundary 题参与 Hit@K。旧切分（17461 chunk，600 字硬切、删代码块）下的演进对照：BM25 0.3250 → MiniLM 0.3250 → e5 0.3750 → 混合 0.4750 → rerank 0.6000，详见 [docs/blog.md](docs/blog.md)；重切后的变化与三笔隐性成本见 [docs/blog-rechunk.md](docs/blog-rechunk.md)；BM25 调 `tokenize()` 过滤中文虚词前后对比见 [docs/blog-idf-pitfall.md](docs/blog-idf-pitfall.md)。
 
 另：新切分下混合 top-50 含 gold 的题 30/40（rerank 理论上限 0.750）；BM25 未过滤中文停用词时只有 0.1250（12 个含中文示例 chunk 靠中文虚词高 IDF 霸榜），过滤后回到 0.3000。分词修复前默认配置是 0.7000（28/40，池覆盖 31/40）：修复后 BM25 候选池不再被中文脏块占位，Q33 的 gold 从 RRF 融合第 50 名掉出 top-50，池覆盖 31→30，rerank 兑现率不变（28/31 → 27/30），M2 因此从 0.7000 变为 0.6750。
+
+bge-m3 对照（未换默认，详见 [docs/blog-launch.md](docs/blog-launch.md) 第五节）：同一份切分上 BAAI/bge-m3（1024 维）纯向量 **0.7750**（e5 0.3250）、纯混合 0.5500、默认配置（hybrid + rerank + 改写）**0.8500 打平** e5，未命中题完全一致（Q01/Q02/Q13/Q24/Q26/Q33）；且含改写时边界题置信分 0.94 与计分题 0.93 重叠，阈值无法迁移，因此默认 embedding 仍为 multilingual-e5-base。
 
 查询改写实验（已合入，config.json 默认 `rewrite=llm`）：诊断 hybrid top-50 池外的 10 题，8 题是中文问法对不上英文文档（如「投机解码」vs "speculative decoding"，gold 在 BM25 排 891~2215、向量排 484~9025）；只扩池治标不治本（池 50→100→200，混合池覆盖 0.750→0.800→0.825）。改写模拟（40 题，glm-4-flash 改写成英文检索词，原文+改写拼接检索）：池覆盖 30/40→38/40（0.950）。真跑全量（`--answer api --judge api --name m2-rewrite`）：Hit@3 **0.8500**（34/40）、答案 F1 **0.5620**、边界拒答 10/10、judge 均分 3.825、编造率 **0.025**（1/40：Q37，SGLang 侧资料没搜到仍编了说法）、超出标准答案率 0.325、落地可疑率 0.15。剩余 6 道未进 top-3（Q01/Q02/Q13/Q24/Q26/Q33），其中 Q13/Q24/Q26 命中的是同一文档的其他 chunk，父节展开后答案仍被 judge 打 5/3/4。代价：每问多一次 ~1-2 秒的 API 调用；改写 prompt 只看到问题、看不到语料和 gold；原样检索（`--rewrite none`）成绩保留作对照。
 

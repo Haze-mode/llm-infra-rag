@@ -1,6 +1,5 @@
 # 简明 prompt、词面落地检查、查询改写、低置信拒答：把 Hit@3 从 0.675 抬到 0.85 的四笔账
 
-> 项目地址：https://github.com/Haze-mode/llm-infra-rag
 > 接上一篇[《M3 第一次真跑：F1 0.38、拒答 10/10，以及一个把 45% 判成「编造」的 judge》](blog-m3-judge.md)。那一篇最后留了三个待办：答案太长拉低 F1、judge 偏宽没人校准、检索天花板 0.675。这篇把三件事都往前推了一步：F1 0.3847 → **0.5620**，Hit@3 0.6750 → **0.8500**，编造率 **0.025**；最后再补一层低置信拒答闸门。
 
 ## 一、先修「答太长」：SYSTEM_PROMPT 加一句「回答要简洁」
@@ -184,5 +183,5 @@ python eval/run.py --answer api --judge api --name m2-rewrite-refuse
 
 ## 四、上线
 
-- **站点**：`site/index.html`（单文件）推到 `gh-pages` 分支，仓库 Settings → Pages → Deploy from a branch（`gh-pages` / root）开启，地址 https://haze-mode.github.io/llm-infra-rag/ 。
+- **站点**：`site/index.html`（单文件）推到 `gh-pages` 分支，仓库 Settings → Pages → Deploy from a branch（`gh-pages` / root）开启即可。
 - **Demo 容器**：新增 `Dockerfile`、`.dockerignore`、`.env.example`；`app/server.py` 监听地址改为环境变量 `HOST` / `PORT`（本地默认 127.0.0.1:8000，容器里 `HOST=0.0.0.0`）。`.env` 与语料备份被 `.dockerignore` 排除，API 密钥只走环境变量；`corpus/` 不入库，需本地先生成再 `docker build`。

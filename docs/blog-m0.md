@@ -108,6 +108,6 @@ python eval/run.py --search "PagedAttention"   # 写题时反查 chunk id
 
 ## 后来的事
 
-这篇的主线只到 M0。后面按“每次只改一个变量”继续跑：向量检索换上 multilingual-e5-base（0.3750）→ 和 BM25 做 RRF 混合（0.4750）→ 混合 top-50 用 bge-reranker-v2-m3 重排（0.6000）。完整的实验记录——包括“向量检索一分没涨”的翻盘和“50 分钟评测压到 0.26 秒”的缓存改造——在另一篇：[《从 BM25 到 Rerank：我用 50 道题把 RAG 检索 Hit@3 从 32.5% 做到 60%》](https://juejin.cn/post/7724567228179775538)。代码在 [github.com/Haze-mode/llm-infra-rag](https://github.com/Haze-mode/llm-infra-rag)。
+这篇的主线只到 M0。后面按“每次只改一个变量”继续跑：向量检索换上 multilingual-e5-base（0.3750）→ 和 BM25 做 RRF 混合（0.4750）→ 混合 top-50 用 bge-reranker-v2-m3 重排（0.6000）。完整的实验记录——包括“向量检索一分没涨”的翻盘和“50 分钟评测压到 0.26 秒”的缓存改造——在另一篇：[《从 BM25 到 Rerank：我用 50 道题把 RAG 检索 Hit@3 从 32.5% 做到 60%》](https://juejin.cn/post/7724567228179775538)。代码在 GitHub 仓库 Haze-mode/llm-infra-rag。
 
 如果只能留一句结论：没有可信的评测集，你只能在 demo 里挑几个问得顺的例子截图。先造尺子，再上向量库。

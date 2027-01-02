@@ -1,7 +1,8 @@
 # 上线准备记：给 judge 记账、给拒答加闸门、把演示推上线，再换 bge-m3 量一次跨语言检索
 
-> 项目地址：https://github.com/Haze-mode/llm-infra-rag
-> 接上一篇[《简明 prompt、词面落地检查、查询改写、低置信拒答》](blog-rewrite.md)。那篇收尾时给了三个「下一步」：judge 口径没人校准、落地信号还没并进拒答、项目没上线。这篇是 2027-01-02 一天里做的四件事：① 20 条 judge 独立复核，顺带给 Q37 翻了案；② 把落地信号收窄成「标识符闸门」并入拒答；③ 站点上 GitHub Pages + demo 配 Dockerfile；④ 把 embedding 从 e5 换成 bge-m3，重测纯检索器跨语言对照（最后一段还在跑，数字先给已出的部分）。
+**摘要**：一天里做了四件事：用 20 条样本独立复核 judge，发现 v2 把 7 条编造全漏、Q37 是误报；把词面落地检查收窄成标识符拒答并入流程；站点上 GitHub Pages、demo 配 Dockerfile 并冒烟测试；换 bge-m3 重嵌入重测跨语言检索（纯向量 0.325→0.775）。
+
+> 接上一篇[《简明 prompt、词面落地检查、查询改写、低置信拒答》](blog-rewrite.md)。那篇收尾时给了三个「下一步」：judge 口径没人校准、落地信号还没并进拒答、项目没上线。这篇是 2027-01-02 一天里做的四件事：① 20 条 judge 独立复核，顺带给 Q37 翻了案；② 把落地信号收窄成「标识符闸门」并入拒答；③ 站点上 GitHub Pages + demo 配 Dockerfile；④ 把 embedding 从 e5 换成 bge-m3，重测跨语言检索：纯向量翻倍（0.325→0.775），但默认配置打平 0.8500、置信阈值也分不开，默认 embedding 不变。
 
 ## 一、先翻案：Q37 那条「编造」是 judge 误报
 
@@ -53,12 +54,12 @@ judge 还是锚在标准答案上：回答里出现「SGLang」、标准答案�
 
 ## 四、上线：GitHub Pages + Dockerfile，加上几处小修
 
-- **站点**：`site/index.html`（单文件）推到 `gh-pages` 分支（旧版 git 没有 `worktree add --orphan`，用 detached worktree + `checkout --orphan` 建了只含 `index.html` 的孤儿分支）。仓库 Settings → Pages → Deploy from a branch（`gh-pages` / root）开启一次，地址 https://haze-mode.github.io/llm-infra-rag/ 。后续更新：`cp site/index.html .gh-pages/index.html && git -C .gh-pages commit && git -C .gh-pages push`。
+- **站点**：`site/index.html`（单文件）推到 `gh-pages` 分支（旧版 git 没有 `worktree add --orphan`，用 detached worktree + `checkout --orphan` 建了只含 `index.html` 的孤儿分支）。仓库 Settings → Pages → Deploy from a branch（`gh-pages` / root）开启一次即可。后续更新：`cp site/index.html .gh-pages/index.html && git -C .gh-pages commit && git -C .gh-pages push`。
 - **Demo 容器**：新增 `Dockerfile`（python:3.11-slim，装依赖后 COPY `app/`、`eval/run.py`、`eval/config.json`、`corpus/`）、`.dockerignore`（排除 `.env`、`_tmp_*`、`corpus/raw`、语料备份和缓存）、`.env.example`；`app/server.py` 监听地址改环境变量 `HOST` / `PORT`（本地默认 127.0.0.1:8000，容器里 `HOST=0.0.0.0`）。**诚实备注**：本机 Docker Desktop 没开，`docker build` 还没实测，上面是设计稿；`corpus/` 不入库，需本地先生成语料再 build。
 - **Demo 冒烟测试**：FastAPI `TestClient` 注入假回答验证两道闸门——正常回答原样透传；回答里出现 `FAKE_ENV_VAR`、`FP4` 这类资料里没有的标识符时拒答并返回 `grounding_terms`。真起服务测 `/ask`：问「vLLM 的自动前缀缓存…」，7.8 秒返回答案 + top-3 来源 + 置信分 1.0（检索命中缓存 3ms，生成 5.4s，glm-4-flash 正常）。
 - **顺手修的坑**：① `app/server.py` 改成用 `importlib` 按文件路径显式加载 `eval/run.py`，不再依赖 `sys.path`（之前在某些 IDE 配置下报 `No module named 'run'`）；② 目录整理：校准三件套（`calib_20.json` / `calib_20.md` / `calib_score.py`）和 `grounding_check.py` 收进 `eval/`，脚本按自身路径找数据；`.gitignore` 忽略 `_tmp_*` 和 `.gh-pages/`。
 
-## 五、换 bge-m3 embedding：纯检索器的跨语言对照（还在跑）
+## 五、换 bge-m3 embedding：跨语言检索对照，默认配置打平
 
 「改写把跨语言匹配的责任从 retriever 转给了 LLM」是上一篇自己点破的账。那 e5-base 是不是拖后腿的那个？换 BAAI/bge-m3（1024 维，568M 参数，XLM-RoBERTa-large 底座）重测。
 
@@ -66,23 +67,26 @@ judge 还是锚在标准答案上：回答里出现「SGLang」、标准答案�
 
 **纯检索对照**（Hit@3，40 道计分题）：
 
-| 组合 | e5（旧切分*） | bge-m3（现切分） |
-|---|---|---|
-| vector 纯检索 | 0.3750 | **0.7750** |
-| hybrid（BM25 + 向量） | 0.4750 | 0.5500 |
-| vector + 查询改写 | — | **0.8250** |
-| hybrid + 查询改写 | 0.8500（含 rerank，当前默认） | 0.7750（无 rerank） |
-| hybrid + rerank（不改写） | 0.6750（现切分） | （后台在跑） |
+| 组合 | e5（旧切分*） | e5（现切分） | bge-m3（现切分） |
+|---|---|---|---|
+| vector 纯检索 | 0.3750 | 0.3250 | **0.7750** |
+| hybrid（BM25 + 向量） | 0.4750 | 0.4500 | 0.5500 |
+| vector + 查询改写 | — | 0.4000 | **0.8250** |
+| hybrid + 查询改写（无 rerank） | — | 0.5250 | 0.7750 |
+| hybrid + rerank（不改写） | — | 0.6750 | **0.8500** |
+| hybrid + rerank + 改写（默认配置） | — | 0.8500 | 0.8500 |
 
-\* e5 的 pure-retriever 基线是旧切分（17461 chunk）测的；同一份现切分上的 e5 公平复测还没跑（要临时切回 `embeddings.e5-base.bak.npy`），跑完会回填。
+\* e5 的旧切分基线是 re-chunk 之前（17461 chunk）测的；为了公平，临时把 `embeddings.e5-base.bak.npy` 换回去，在同一份现切分上补了整套 e5 对照，跑完再换回 bge-m3。
 
 看得到的苗头：
 
-1. **bge-m3 单向量翻倍**：0.375 → 0.775，中文问法直接编码就有跨语言召回，不再全靠改写；
-2. **向量变强后 BM25 开始拖后腿**：RRF 只看名次，BM25 那路（裸基线 0.3000）掺进来反而把 0.7750 拉回 0.5500——融合的另一半不是永远加分；
-3. **vector + 改写 0.8250 已经很接近默认 0.8500**——这是**没 rerank** 的数字，如果 rerank 叠上去，默认配置可能要重选。
+1. **换 bge-m3 单向量翻倍**：0.325 → 0.775（同切分对照），中文问法直接编码就有跨语言召回，不再全靠改写；
+2. **e5 在现切分上普遍比旧切分低一点**（vector 0.375→0.325、hybrid 0.475→0.450）：re-chunk 之后纯检索器基线反而略降，之前和 bge-m3 的对比必须用同切分数字；融合在 e5 上一直是加分（0.325→0.450），到 bge-m3 上反过来（0.775→0.550）——RRF 只看名次，BM25 那一路（裸基线 0.3000）在强向量面前是拖累；
+3. **改写对 e5 帮助有限、对 bge-m3 更明显**：e5 hybrid+改写只从 0.450 到 0.525，bge-m3 vector+改写 0.775→0.825；e5 的默认 0.8500 几乎全靠 rerank 撑（hybrid+rerank 不改写就 0.6750；改写在上面再加 0.175）；
+4. **bge-m3 的 rerank 也一样有效**：不改写时 hybrid 0.550 → hybrid+rerank **0.8500**（和 e5 默认配置的 0.8500 打平，还少一次改写调用）；
+5. **默认配置打平**：hybrid+rerank+改写下 bge-m3 也是 **0.8500**（34/40），连未命中的 6 题都一模一样（Q01/Q02/Q13/Q24/Q26/Q33）——e5 靠改写+rerank 补齐了跨语言短板，强 embedding 在这条链路里没有净增益。
 
-默认 embedding 是否换 bge-m3、默认 retriever 是否改 vector，等 rerank 结果出来再做决定，这篇先把口径和已出的数字记下来。
+**结论：默认 embedding 保持 e5-base，retriever 也不改。** 三点理由：① 默认配置 0.8500 vs 0.8500 打平；② 置信阈值不可直接迁移——bge-m3（含改写）下边界题 Q03 的置信分 0.94 与计分题 Q40 的 0.93 重叠，`min_rerank_score = 0.93` 要么放跑 Q03 要么误拒 Q40/Q19，换默认就得重新校准；③ 代价翻倍（1024 维、模型约 2.2G vs 1.1G、重嵌入跑了 2.8 小时），净收益却为零。bge-m3 的价值记在这里：单路纯向量 0.775、vector+改写 0.825，以后如果去掉 rerank 或换更轻的链路，它值得再算。
 
 ## 复现
 
@@ -102,6 +106,10 @@ HF_HUB_OFFLINE=1 python scripts/embed.py --model BAAI/bge-m3 --batch-size 32
 # bge-m3 纯检索对照（无 rerank、无改写，秒出）
 python eval/run.py --retriever vector --rerank none --rewrite none --name m1-vector-bge-m3
 python eval/run.py --retriever hybrid --rerank none --rewrite none --name m1-hybrid-bge-m3
+
+# bge-m3 带 rerank 对照（不改写 / 默认改写；走 CPU，各约 40 分钟）
+python eval/run.py --retriever hybrid --rerank BAAI/bge-reranker-v2-m3 --rewrite none --name m2-bge-m3-rerank
+python eval/run.py --name m2-bge-m3-rewrite
 ```
 
 ## 能带走什么

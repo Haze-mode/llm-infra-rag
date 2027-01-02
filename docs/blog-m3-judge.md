@@ -1,13 +1,12 @@
 # M3 第一次真跑：F1 0.38、拒答 10/10，以及一个把 45% 判成「编造」的 judge
 
-> 项目地址：https://github.com/Haze-mode/llm-infra-rag
 > 接上一篇[《12 个中文 chunk，把 BM25 的 Hit@3 从 32.5% 拖到 12.5%：一个 IDF 离群的坑》](blog-idf-pitfall.md)。这次终于把从没真跑过的生成评测（`--answer api --judge api`）跑通了：智谱免费模型 `glm-4-flash`，密钥写进 `.env`。答案 F1 0.3847、边界拒答 10/10、judge 均分 3.60、编造率 0.05。但这段里最值得写的是中间那笔「编造率 0.45」的账。
 
 ## 先把 API 配好：三个变量 + 一个 .env
 
 `eval/run.py` 原来只认环境变量 `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `MODEL_NAME`。这次加了几行：项目根目录放一个 `.env`，启动时 `os.environ.setdefault` 读进来（同名环境变量优先，`.env` 已进 `.gitignore`）。
 
-这次用的是智谱 BigModel 的免费档：`https://open.bigmodel.cn/api/paas/v4/` + `glm-4-flash`（先试的 `glm-4.7-flash` 返回 429 限流，换回 `glm-4-flash` 正常）。
+这次用的是智谱 BigModel 的免费档：`open.bigmodel.cn/api/paas/v4/` + `glm-4-flash`（先试的 `glm-4.7-flash` 返回 429 限流，换回 `glm-4-flash` 正常）。
 
 检索走 `eval/retrieval_cache.json` 缓存秒出；50 道题生成一轮约 3 分钟，加 judge 约 7 分钟。
 
@@ -96,7 +95,7 @@ Q26 的误报修好了：新 judge 给 5 分、编造=False、超出gold=True。
 ```bash
 # 项目根目录 .env 写三行（或设同名环境变量）
 # OPENAI_API_KEY=...
-# OPENAI_BASE_URL=https://open.bigmodel.cn/api/paas/v4/
+# OPENAI_BASE_URL=<智谱开放平台 API 地址>
 # MODEL_NAME=glm-4-flash
 
 python eval/run.py --answer api --judge api --name m3-glm4flash-judge-v2
