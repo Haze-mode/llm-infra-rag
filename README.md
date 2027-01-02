@@ -2,7 +2,7 @@
 
 以 vLLM / SGLang 官方文档为语料，自建 50 题中英跨语言评测集，逐项对比检索与生成优化的效果。
 
-当前进度：**默认配置 = hybrid + bge-reranker-v2-m3 + 查询改写（rewrite=llm）+ 低置信拒答（min_rerank_score 0.93）**，Hit@3 **0.8500**（34/40；纯检索器对照 0.6750）、答案 F1 **0.5620**、边界拒答 10/10、judge 均分 3.825、编造率 0.025（1/40：Q37）、低置信拒答率 0.20（10/50，全是 boundary）；**M4 FastAPI demo 已完成**（`python app/server.py`，页面显示置信分与拒答）。
+当前进度：**默认配置 = hybrid + bge-reranker-v2-m3 + 查询改写（rewrite=llm）+ 低置信拒答（min_rerank_score 0.93）+ 标识符落地拒答（grounding_refuse=true）**，Hit@3 **0.8500**（34/40；纯检索器对照 0.6750）、答案 F1 **0.5620**、边界拒答 10/10、judge 均分 3.825、编造率 0.025（judge v2 口径；20 条独立复核发现该口径偏宽，见下）、低置信拒答率 0.20（10/50，全是 boundary）、标识符落地拒答率 0.00（0/40 触发）；**M4 FastAPI demo 已完成并附 Dockerfile**（`python app/server.py`，页面显示置信分与拒答），**站点已发到 `gh-pages` 分支**（`site/index.html`）。
 
 完整实验记录（博客）：
 - [docs/blog-m0.md](docs/blog-m0.md)：先造尺子 + BM25 基线（M0）
@@ -30,6 +30,9 @@ llm-infra-rag/
 ├── app/
 │   ├── server.py          # M4 demo：FastAPI POST /ask（检索 + 生成）
 │   └── static/index.html  # demo 单页：提问 → 回答 + top-3 来源 + 耗时
+├── site/index.html        # 项目复盘站点（单文件，gh-pages 分支同款）
+├── Dockerfile             # demo 容器（.dockerignore 排除 .env / 语料备份等）
+├── .env.example           # API 配置模板（复制为 .env）
 ├── corpus/                # 语料、chunk、父节与向量（.gitignore，不入库）
 ├── docs/
 │   ├── blog-m0.md         # 博客：造尺子 + BM25 基线（M0）
@@ -138,16 +141,44 @@ python eval/run.py --retriever bm25 --rerank none --answer api --judge api --nam
 
 也可以不设环境变量，在项目根目录建 `.env` 写这三行（`OPENAI_API_KEY=...`、`OPENAI_BASE_URL=...`、`MODEL_NAME=...`），`run.py` 启动时自动读取；`.env` 已加入 `.gitignore` 不会提交，同名环境变量优先于 `.env`。
 
-`--retriever` / `--rerank` / `--topk` / `--rewrite` / `--min-rerank-score` 等的默认值来自 `eval/config.json`（当前为 M2 + 查询改写 + 低置信拒答 0.93 配置），命令行参数优先于配置文件；`min_rerank_score: null` 关闭拒答阈值。
+`--retriever` / `--rerank` / `--topk` / `--rewrite` / `--min-rerank-score` / `--grounding-refuse` 等的默认值来自 `eval/config.json`（当前为 M2 + 查询改写 + 低置信拒答 0.93 + 标识符落地拒答配置），命令行参数优先于配置文件；`min_rerank_score: null` 关闭拒答阈值，`--no-grounding-refuse` 关闭标识符落地拒答。
 `--answer api` 生成答案并算字符 F1 / boundary 拒答率；`--judge api` 额外让模型评 0–5 分、判断是否编造（资料不支持或与资料矛盾）以及是否超出标准答案（资料支持但比 gold 更详细）。
+
+标识符落地拒答（已合入，`config.json` 默认 `grounding_refuse: true`）：`ungrounded_terms()`（词面落地检查）里只取**标识符类**可疑词——带下划线（环境变量/参数名/函数名，如 `SGLANG_CACHE_DIT_ENABLED`、`sglang_request_duration_seconds`）或字母数字混合（如 `FP8`）——命中就拒答「不知道」，品牌名（`SGLang`/`vLLM`）等通用词不触发。`run_eval` 记 `grounding_refused_rate`（分母 40），demo `app/server.py` 同逻辑并返回 `grounding_terms`；CLI 用 `--grounding-refuse/--no-grounding-refuse` 开关。真跑（`--answer api --judge api --name m2-rewrite-grounding-refuse`）：落地拒答率 **0.0000**（0/40 触发；当前回答里落地可疑的 6 条全是品牌名），Hit@3 0.8500、边界拒答 10/10、编造率 0.025 不变，F1 0.5614 / judge 3.80 的小幅波动来自生成采样不确定性。它是高精度低召回闸门：只堵编造标识符（如早期 Q40 编的 `vLLM_server_uptime`、`sglang_request_duration_seconds`），堵不住「概念性编造」。
+
+judge 校准（`_calib_20.json`，20 条 M3 时期样本，由 Claude 对照资料原文逐条独立复核标注，**非人工标注**；跑 `python _calib_score.py`）：旧 judge（无资料）一致率 0.40 / kappa -0.04（判真 15 条，复核 7 条，大量把资料支持的正确细节误判成编造）；新 judge（带资料，v2）一致率 0.65 / kappa 0.00——**判真 0 条，7 条编造全部漏判**（如 Q29 把 RadixAttention 说成「按基数分割注意力」、Q38 把 vLLM 的 mori/allgather_reducescatter 说成 SGLang 的 dispatch 模式、Q40 编指标名、Q13 推荐数据并行），只在 Q40 上被词面落地检查抓到 1/7。`beyond_gold` 口径表现好：一致率 0.90 / kappa 0.74。结论：v2 judge 修掉了「资料支持也判编造」的误报，但判编造偏宽——编造率 0.025 是下限不是真值，词面落地与标识符拒答只能补一小块；另发现 Q37 那条「编造」是 judge 误报（诚实回答「SGLang 根因资料中未提及」被判 hallucination，编造出 gold 说法的版本反而判不编造，judge 仍锚在标准答案上）。
+
+## 上线 / 部署
+
+**1）静态站点（GitHub Pages）**：`site/index.html` 是单文件站点，已推到 `gh-pages` 分支。启用一次即可：仓库 Settings → Pages → Build and deployment → Source 选 `Deploy from a branch`，Branch 选 `gh-pages` + `/ (root)`，Save。地址：https://haze-mode.github.io/llm-infra-rag/ 。后续更新站点：
+
+```bash
+git worktree add .gh-pages gh-pages
+cp site/index.html .gh-pages/index.html
+git -C .gh-pages add index.html && git -C .gh-pages commit -m "update site" && git -C .gh-pages push
+```
+
+**2）Demo 容器（FastAPI）**：`corpus/` 不入库，先在本地生成（`fetch_corpus.py` → `chunk.py` → `embed.py`），再本地 build 并把镜像推到镜像仓库运行（云平台的 Git 构建拿不到 corpus）：
+
+```bash
+docker build -t <registry>/llm-infra-rag-demo:latest .
+docker run --rm -p 8000:8000 --env-file .env -e HOST=0.0.0.0 <registry>/llm-infra-rag-demo:latest
+# 浏览器打开 http://127.0.0.1:8000
+```
+
+- `.dockerignore` 排除了 `.env`、语料备份与缓存；容器里 API 配置只走环境变量（`OPENAI_API_KEY` / `OPENAI_BASE_URL` / `MODEL_NAME`，模板见 `.env.example`）；
+- 监听地址用环境变量 `HOST` / `PORT`（本地默认 127.0.0.1:8000）；
+- 首次启动会下载 embedding 与 rerank 模型（约 3GB），CPU 上 rerank 每题约 1 分钟，demo 定位是演示，不适合高并发；
+- 完整依赖：`fastapi`、`uvicorn` 已在 `requirements.txt`。
 
 ## 下一步
 
 - M1 / M2 已完成：向量检索 + RRF 混合 + cross-encoder rerank + 查询改写（Hit@3 0.8500）+ 低置信拒答（min_rerank_score 0.93）
 - 切分重做（结构感知 + 父子块）已完成；BM25 中文停用词过滤已修
 - M3 已完成：生成评测 + judge 带资料口径 v2 + 词面落地检查；SYSTEM_PROMPT 简明回答（F1 0.5620）
-- M4 已完成：FastAPI + demo 页（`python app/server.py` → http://127.0.0.1:8000，含置信分与拒答）
-- 下一步（可选）：换 bge-m3 embedding 做纯检索器跨语言对照；把落地信号并入拒答；人工标 20 条校准 judge
+- M4 已完成：FastAPI + demo 页（`python app/server.py` → http://127.0.0.1:8000，含置信分与拒答）+ Dockerfile
+- 标识符落地拒答、judge 20 条独立复核校准已完成（见上）；上线：`gh-pages` 站点 + 容器部署说明（见「上线 / 部署」）
+- 下一步（可选）：judge 口径继续收紧（v2 对概念性编造召回为 0）；把落地信号并入拒答的阈值调参；接入人工标注替换 Claude 复核标签
 
 ## 版权
 

@@ -2,6 +2,7 @@
 
 用法：python app/server.py   （默认 http://127.0.0.1:8000）
 """
+import os
 import sys
 import time
 from pathlib import Path
@@ -90,9 +91,16 @@ def ask(body: AskBody):
         res["refused"] = True
     elif client is not None:
         try:
-            res["answer"] = rag.call_llm(
+            answer = rag.call_llm(
                 client, model, rag.SYSTEM_PROMPT, rag.build_prompt(question, retrieved)
             )
+            gref = rag.grounding_refusal_terms(answer, rag.build_context(retrieved))
+            if cfg.get("grounding_refuse") and gref:
+                res["answer"] = "不知道：回答里出现了资料中没有的标识符（" + ", ".join(gref[:3]) + "）。"
+                res["refused"] = True
+                res["grounding_terms"] = gref
+            else:
+                res["answer"] = answer
             res["model"] = model
         except Exception as e:  # noqa: BLE001
             res["answer"] = None
@@ -107,4 +115,8 @@ def ask(body: AskBody):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    uvicorn.run(
+        app,
+        host=os.environ.get("HOST", "127.0.0.1"),
+        port=int(os.environ.get("PORT", "8000")),
+    )

@@ -568,9 +568,9 @@
   <section class="chapter" id="m3">
     <div class="chap-head"><span class="chap-num">05</span><h2>M3 知识点：按重要程度学</h2></div>
     <p class="hang">M3 只加了「生成」和「判分」两段，知识点却不少。按重要程度分配篇幅：重点的每条都给出代码位置和数字，次要的只给一句结论。</p>
-    <p class="legend">按重要程度读：<b>重点</b>（8 个，要能讲清，内容最多）→ <i>懂概念</i>（5 个，知道是什么就够）→ 扫一眼（听过就行）。</p>
+    <p class="legend">按重要程度读：<b>重点</b>（9 个，要能讲清，内容最多）→ <i>懂概念</i>（5 个，知道是什么就够）→ 扫一眼（听过就行）。</p>
 
-    <h3 style="margin-top:8px"><span class="badge hi" style="margin:0 10px 0 0">重点</span>8 个 · 要能讲清</h3>
+    <h3 style="margin-top:8px"><span class="badge hi" style="margin:0 10px 0 0">重点</span>9 个 · 要能讲清</h3>
     <div class="kit" style="margin-top:12px">
       <div class="card">
         <h3>生成链路：小切检索，大切作答<small>build_context:445 · build_prompt:471</small></h3>
@@ -599,7 +599,13 @@
         <h3>低置信拒答：rerank 分数不够就直接说不知道<small>search_with_conf:283 · min_rerank_score</small></h3>
         <p>搜完不急着生成：把 rerank 池内 top-1 分数当<b>置信分</b>（<code>search_with_conf</code> 返回 <code>(chunks, conf)</code>，落进检索缓存）；<code>min_rerank_score</code> 阈值判断 <code>conf &lt; 阈值</code> 就返回「不知道」，不调生成模型。demo 的 <code>app/server.py</code> 同一逻辑，页面会显示「置信 0.xx」。</p>
         <div class="fx">conf = rerank_scores[top1]&nbsp;&nbsp; conf &lt; 0.93 → 拒答（省一次生成调用）</div>
-        <p class="num">校准（50 题）：计分题置信分 <b>0.934–1.000</b>，boundary 题 <b>0.239–0.918</b>——中间有干净的缝。阈值取 <b>0.93</b>：boundary 10/10 直接拒答、计分题 0/40 被误拒。诚实记一笔：唯一的编造 Q37 置信分 0.99（检索命中了 gold），阈值抓不到它——rerank 置信只量「资料相关」，不量「回答是否编了资料外的话」；Q37 落在词面落地检查上（落地可疑 1）。</p>
+        <p class="num">校准（50 题）：计分题置信分 <b>0.934–1.000</b>，boundary 题 <b>0.239–0.918</b>——中间有干净的缝。阈值取 <b>0.93</b>：boundary 10/10 直接拒答、计分题 0/40 被误拒。诚实记一笔：唯一的「编造」Q37 置信分 0.99（检索命中了 gold），阈值抓不到它——rerank 置信只量「资料相关」，不量「回答是否编了资料外的话」。<b>后记（复核翻案）</b>：Q37 其实是 judge 误报——模型如实回答「SGLang 根因资料中未提及」（F1 0.38），judge v2 连判 3 次都判编造；照抄 gold 编出根因的版本反而判 4 分不编造。judge 仍锚在标准答案上。</p>
+      </div>
+      <div class="card">
+        <h3>标识符落地拒答：只拦「编出参数名/指标名」<small>is_identifier_like · grounding_refuse</small></h3>
+        <p>落地可疑词里只取<b>标识符类</b>——带下划线（环境变量/参数名/函数名，如 <code>SGLANG_CACHE_DIT_ENABLED</code>）或字母数字混合（如 <code>FP8</code>）——命中就拒答「不知道」；<code>SGLang</code> / <code>vLLM</code> 这类品牌名不触发。config 默认 <code>grounding_refuse: true</code>，<code>--no-grounding-refuse</code> 可关；<code>run_eval</code> 记 <code>grounding_refused_rate</code>（分母 40），demo 的 <code>app/server.py</code> 同逻辑并返回 <code>grounding_terms</code>。</p>
+        <div class="fx">is_identifier_like: "_" in tok  or  (字母 + 数字混合，排除 top-3 这种连字符词)</div>
+        <p class="num">真跑（<code>m2-rewrite-grounding-refuse</code>）：落地拒答率 <b>0.00（0/40 触发）</b>，Hit@3 0.8500、边界拒答 10/10、编造率 0.025 不变——本套题当前回答里落地可疑的 6 条全是品牌名。它是<b>高精度低召回</b>的硬闸门：只堵早期 Q40 式的编指标名（<code>vLLM_server_uptime</code> / <code>sglang_request_duration_seconds</code>），堵不住概念性编造。</p>
       </div>
       <div class="card">
         <h3>LLM-as-judge：裁判也要看卷子<small>JUDGE_PROMPT:514 · judge_answer:524</small></h3>
@@ -625,7 +631,8 @@
         <p>旧 judge（v1）看不到资料，只按「回答里出现标准答案之外的具体事实」判编造 → 把「比 gold 详细但出自原文」也算进去（<b>Q26 误报</b>），40 题标出 18 题编造（0.45）。</p>
         <p>v2 带资料重跑：编造率 <b>0.05</b>（2/40：Q01、Q38），超出标准答案率 <b>0.575</b>（23/40），judge 均分 <b>3.60</b>，F1 0.3847 基本不变。</p>
         <p class="num">但新 judge 又<b>偏宽</b>：同一批回答并排复跑 20 条，旧判 15/20 编造、新判 0/20；<b>Q29</b> 白纸黑字编出 RadixAttention「基数分割注意力」却漏判；<b>Q25</b> 正确拒答反被旧 judge 标成编造。0.05 当下限看：人工标 20 条太慢，改用词面落地检查做第二信号。</p>
-        <p class="num">后续（简明回答 + 查询改写 + 低置信拒答后）：编造率 <b>0.025</b>（1/40：Q37），judge 均分 <b>3.825</b>，超出标准答案率 0.325；Q37 置信分 0.99 没被阈值拦住，但落地可疑 1 次——两个信号互补。</p>
+        <p class="num">后续（简明回答 + 查询改写 + 低置信拒答后）：编造率 <b>0.025</b>（1/40：Q37），judge 均分 <b>3.825</b>，超出标准答案率 0.325。</p>
+        <p class="num"><b>20 条独立复核（2027-01，Claude 对照资料逐条标注，非人工；<code>_calib_score.py</code>）</b>：旧 judge 一致率 0.40 / kappa -0.04（判真 15，复核 7）；v2 一致率 0.65 / kappa 0.00——<b>判真 0 条，7 条编造全漏</b>（Q29、Q38、Q33、Q13、Q02、Q34、Q40），词面检查只抓到 Q40 一条；<code>beyond_gold</code> 一致率 0.90 / kappa 0.74，可用。<b>Q37 翻案</b>：0.025 的唯一「编造」是 judge 误报（诚实回答 3/3 判编造，照抄 gold 的编造版 2/2 判不编造）——编造率 0.025 是下限，不是真值。</p>
       </div>
     </div>
 
@@ -643,9 +650,10 @@
       <h3>边角信息<span class="badge lo">不用记</span></h3>
       <ul>
         <li><b>模型选择</b>：智谱 BigModel 免费档 <code>glm-4-flash</code>（<code>https://open.bigmodel.cn/api/paas/v4/</code>）；先试的 <code>glm-4.7-flash</code> 返回 429 限流，换回 glm-4-flash 正常。</li>
-        <li><b>history.jsonl 新字段</b>：<code>rewrite</code> / <code>answer_f1</code> / <code>boundary_ok_rate</code> / <code>judge_score</code> / <code>hallucination_rate</code> / <code>beyond_gold_rate</code> / <code>grounding_suspect_rate</code> / <code>min_rerank_score</code> / <code>refused_rate</code>，终端对比表同步显示。</li>
+        <li><b>history.jsonl 新字段</b>：<code>rewrite</code> / <code>answer_f1</code> / <code>boundary_ok_rate</code> / <code>judge_score</code> / <code>hallucination_rate</code> / <code>beyond_gold_rate</code> / <code>grounding_suspect_rate</code> / <code>grounding_refuse</code> / <code>grounding_refused_rate</code> / <code>min_rerank_score</code> / <code>refused_rate</code>，终端对比表同步显示。</li>
         <li><b>改写缓存</b>：<code>eval/rewrite_cache.json</code> 按「模型｜问题」存英文改写句，重跑不花 API；检索缓存 <code>version: 2</code> 起每条带 <code>conf</code>，旧格式自动作废重算。</li>
-        <li><b>校准三件套</b>：<code>_calib_20.json</code>（20 条含资料、模型回答、旧/新判定，待填人工标注）、<code>_calib_20.md</code>（对照阅读版）、<code>_calib_score.py</code>（一致率 + Cohen's kappa）。</li>
+        <li><b>校准三件套</b>：<code>_calib_20.json</code>（20 条含资料、模型回答、旧/新判定，已用 Claude 独立复核填好 human_halluc / human_beyond，非人工标注）、<code>_calib_20.md</code>（对照阅读版）、<code>_calib_score.py</code>（一致率 + Cohen's kappa）。结果：旧 0.40/κ-0.04，v2 0.65/κ0.00（7 条编造全漏），beyond_gold 0.90/κ0.74。</li>
+        <li><b>上线</b>：站点推到 <code>gh-pages</code> 分支（GitHub Pages 需在仓库 Settings 里开启一次）；demo 加了 <code>Dockerfile</code> / <code>.dockerignore</code> / <code>.env.example</code>，监听地址走 <code>HOST</code> / <code>PORT</code> 环境变量，<code>.env</code> 不进镜像。</li>
         <li><b>Q26 两副面孔</b>：旧口径判编造（误报），新口径 5 分 / 编造 False / 超出 gold True——刚好用来记住「更详细 ≠ 编造」。</li>
       </ul>
     </div>
@@ -714,14 +722,19 @@
             <td><span class="fn">main()</span></td>
           </tr>
           <tr>
-            <td><code>eval/run.py</code></td><td>743</td>
-            <td>检索（BM25/向量/RRF/rerank）+ 查询改写 + 置信分拒答 + 缓存 + 读 .env + 生成 + 打分 + 历史对比</td>
-            <td><span class="fn">tokenize:115 · build_bm25:129 · vector_rank:171 · rrf_fuse:177 · Retriever:194 · RetrievalCache:235 · Searcher:283 · rewrite_query:320 · make_search_query:340 · load_env_file:351 · call_llm:377 · build_context:445 · build_prompt:471 · char_f1:477 · ungrounded_terms:496 · judge_answer:524 · run_eval:546</span></td>
+            <td><code>eval/run.py</code></td><td>774</td>
+            <td>检索（BM25/向量/RRF/rerank）+ 查询改写 + 置信分/标识符落地拒答 + 缓存 + 读 .env + 生成 + 打分 + 历史对比</td>
+            <td><span class="fn">tokenize:115 · build_bm25:129 · vector_rank:171 · rrf_fuse:177 · Retriever:194 · RetrievalCache:235 · Searcher:283 · rewrite_query:320 · make_search_query:340 · load_env_file:351 · call_llm:377 · build_context:445 · build_prompt:471 · char_f1:477 · ungrounded_terms:496 · is_identifier_like · grounding_refusal_terms · judge_answer:524 · run_eval:546</span></td>
           </tr>
           <tr>
-            <td><code>app/server.py</code></td><td>110</td>
-            <td>M4 demo：FastAPI 包住「改写 → 检索（含置信分拒答）→ 展开父节 → glm 作答」</td>
+            <td><code>app/server.py</code></td><td>122</td>
+            <td>M4 demo：FastAPI 包住「改写 → 检索（置信分/落地拒答）→ 展开父节 → glm 作答」；HOST/PORT 环境变量</td>
             <td><span class="fn">_searcher() · _llm() · ask()</span></td>
+          </tr>
+          <tr>
+            <td><code>Dockerfile</code> · <code>.env.example</code></td><td>—</td>
+            <td>demo 容器（.dockerignore 排除 .env 与语料备份）；API 配置模板</td>
+            <td><span class="fn">HOST / PORT 环境变量 · .env.example</span></td>
           </tr>
         </tbody>
       </table>
@@ -731,8 +744,8 @@
         <thead><tr><th>数据 / 配置</th><th>内容</th><th>是否入库</th></tr></thead>
         <tbody>
           <tr><td><code>eval/questions.json</code></td><td>50 题（fact 25 / compare 15 / boundary 10），62 条 gold chunk id</td><td>入库</td></tr>
-          <tr><td><code>eval/config.json</code></td><td>默认配置：hybrid + bge-reranker-v2-m3 + topk 3 + rewrite=llm + min_rerank_score 0.93</td><td>入库</td></tr>
-          <tr><td><code>eval/history.jsonl</code></td><td>每次评测结果，共 32 条</td><td>入库</td></tr>
+          <tr><td><code>eval/config.json</code></td><td>默认配置：hybrid + bge-reranker-v2-m3 + topk 3 + rewrite=llm + min_rerank_score 0.93 + grounding_refuse true</td><td>入库</td></tr>
+          <tr><td><code>eval/history.jsonl</code></td><td>每次评测结果，共 33 条</td><td>入库</td></tr>
           <tr><td><code>.env</code></td><td>本地 API 配置：OPENAI_API_KEY / OPENAI_BASE_URL / MODEL_NAME</td><td>忽略</td></tr>
           <tr><td><code>corpus/*</code></td><td>raw / chunks / parents / embeddings，可重新生成</td><td>忽略</td></tr>
           <tr><td><code>eval/retrieval_cache.json</code></td><td>检索结果缓存（含 rerank 置信分），删掉可强制重算</td><td>忽略</td></tr>
@@ -744,7 +757,7 @@
 
   <!-- 08 自测 -->
   <section class="chapter" id="quiz">
-    <div class="chap-head"><span class="chap-num">08</span><h2>自测：10 题过一遍</h2><span class="score" id="score"></span></div>
+    <div class="chap-head"><span class="chap-num">08</span><h2>自测：11 题过一遍</h2><span class="score" id="score"></span></div>
     <p class="hang">点选项立即判对错并给出解释。都能讲明白，这个项目你就真的读懂了。</p>
     <div id="quiz-list"></div>
   </section>
@@ -752,7 +765,7 @@
 </main>
 
 <footer>
-  本页数据取自仓库：corpus/chunks.jsonl、parents.jsonl、eval/history.jsonl、eval/questions.json；对应仓库 main 分支最新提交（含查询改写与低置信拒答）。<br>
+  本页数据取自仓库：corpus/chunks.jsonl、parents.jsonl、eval/history.jsonl、eval/questions.json；对应仓库 main 分支最新提交（含查询改写、低置信拒答、标识符落地拒答）。<br>
   纯静态单文件，无外部依赖，可直接双击打开或用 <code>python -m http.server</code> 访问。
 </footer>
 
@@ -943,7 +956,18 @@
         "什么都没拦住，只是多打了一行日志"
       ],
       a: 1,
-      why: "计分题置信分 0.934–1.000，boundary 0.239–0.918，阈值取缝中间的 0.93：boundary 10 题直接拒答、省掉生成调用，计分题一道不误拒。未中题 Q01/Q26 置信 1.00，说明它不是检索质量计；Q37 这类高置信编造落在词面落地检查上（落地可疑 1）。"
+      why: "计分题置信分 0.934–1.000，boundary 0.239–0.918，阈值取缝中间的 0.93：boundary 10 题直接拒答、省掉生成调用，计分题一道不误拒。未中题 Q01/Q26 置信 1.00，说明它不是检索质量计；Q37 那条「编造」后来复核是 judge 误报（模型如实答「SGLang 根因资料中未提及」却被判编造）——rerank 置信抓不住高置信的编造，这是它的边界。"
+    },
+    {
+      q: "落地拒答闸门（grounding_refuse）为什么只拦「标识符类」未落地词？",
+      opts: [
+        "因为品牌名 SGLang / vLLM 查不到不算问题",
+        "带下划线或字母数字混合的词（环境变量、参数名、指标名）是硬编造的高置信信号；品牌名等通用词拒答会误伤——真跑 0/40 触发，高精度低召回",
+        "因为正则只能匹配带下划线的词",
+        "因为标识符类词一定出现在资料里"
+      ],
+      a: 1,
+      why: "早期编造多是参数名/指标名（SGLANG_CACHE_DIT_ENABLED、vLLM_server_uptime），落地可疑的其余命中多是品牌名。闸门只对 is_identifier_like 的未落地词拒答「不知道」；真跑 m2-rewrite-grounding-refuse 落地拒答率 0.00（0/40），其余指标不变。20 条复核里的 7 条概念性编造它堵不住，要另想办法。"
     }
   ];
 

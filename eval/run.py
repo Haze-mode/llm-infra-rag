@@ -59,6 +59,7 @@ DEFAULT_CONFIG = {
     "topk": 3,
     "rewrite": "llm",
     "min_rerank_score": None,
+    "grounding_refuse": False,
     "answer": "none",
     "judge": "none",
 }
@@ -84,6 +85,8 @@ def load_config():
             raise SystemExit(f"eval/config.json 里 {key}={cfg[key]!r} 不合法，可选：{', '.join(allowed)}")
     if cfg["min_rerank_score"] is not None and not isinstance(cfg["min_rerank_score"], (int, float)):
         raise SystemExit("eval/config.json 里 min_rerank_score 应为数字或 null")
+    if not isinstance(cfg["grounding_refuse"], bool):
+        raise SystemExit("eval/config.json 里 grounding_refuse 应为 true 或 false")
     return cfg
 
 
@@ -511,6 +514,18 @@ def ungrounded_terms(pred: str, context: str):
     return sorted(set(out))
 
 
+def is_identifier_like(tok: str) -> bool:
+    """标识符类词：带下划线（环境变量/参数名/函数名）或字母数字混合（如 FP8）。"""
+    if "_" in tok:
+        return True
+    return any(c.isalpha() for c in tok) and any(c.isdigit() for c in tok) and "-" not in tok
+
+
+def grounding_refusal_terms(pred: str, context: str):
+    """落地拒答闸门：只取未落地词里的标识符类（品牌名等常见词不触发拒答）。"""
+    return [t for t in ungrounded_terms(pred, context) if is_identifier_like(t)]
+
+
 JUDGE_PROMPT = (
     "你是严格的答案评审。给你资料（模型作答时看到的原文）、问题、标准答案、模型回答，请输出 JSON（不要其它文字）：\n"
     '{"score": 0到5的整数, "hallucination": true或false, "beyond_gold": true或false}\n'
@@ -563,11 +578,12 @@ def run_eval(args):
     boundary_total = boundary_ok = 0
     f1_scores, judge_scores = [], []
     halluc = beyond = judged = 0
-    grounding_total = grounding_suspect = 0
+    grounding_total = grounding_suspect = grounding_refused = 0
     refused_total = 0
     threshold = args.min_rerank_score
+    grounding_refuse = args.grounding_refuse
 
-    print(f"配置：retriever={args.retriever} rerank={args.rerank or 'none'} topk={args.topk} rewrite={'llm' if rewrite_on else 'none'} answer={args.answer} judge={args.judge} min_rerank_score={threshold}")
+    print(f"配置：retriever={args.retriever} rerank={args.rerank or 'none'} topk={args.topk} rewrite={'llm' if rewrite_on else 'none'} answer={args.answer} judge={args.judge} min_rerank_score={threshold} grounding_refuse={grounding_refuse}")
     print(f"评测题：{len(questions)} 道\n")
 
     for q in questions:
@@ -609,11 +625,16 @@ def run_eval(args):
                 else:
                     line += " | 拒答: 未拒答"
             else:
+                miss = ungrounded_terms(pred, context)
+                gref = [t for t in miss if is_identifier_like(t)]
+                if grounding_refuse and gref:
+                    grounding_refused += 1
+                    line += f" | 落地拒答({', '.join(gref[:3])})"
+                    pred = "不知道"
                 if q.get("gold_answer"):
                     f1 = char_f1(pred, q["gold_answer"])
                     f1_scores.append(f1)
                     line += f" | F1: {f1:.2f}"
-                miss = ungrounded_terms(pred, context)
                 grounding_total += 1
                 if miss:
                     grounding_suspect += 1
@@ -642,6 +663,7 @@ def run_eval(args):
         "topk": args.topk,
         "rewrite": "llm" if rewrite_on else "none",
         "min_rerank_score": threshold,
+        "grounding_refuse": grounding_refuse,
         "answer": args.answer,
         "judge": args.judge,
     }
@@ -657,6 +679,8 @@ def run_eval(args):
         record["beyond_gold_rate"] = round(beyond / judged, 4)
     if grounding_total:
         record["grounding_suspect_rate"] = round(grounding_suspect / grounding_total, 4)
+        if grounding_refuse:
+            record["grounding_refused_rate"] = round(grounding_refused / grounding_total, 4)
     if threshold is not None:
         record["refused_rate"] = round(refused_total / len(questions), 4)
 
@@ -682,6 +706,7 @@ def run_eval(args):
         ("hallucination_rate", "编造率"),
         ("beyond_gold_rate", "超出标准答案率"),
         ("grounding_suspect_rate", "落地可疑率"),
+        ("grounding_refused_rate", "落地拒答率"),
         ("refused_rate", "低置信拒答率"),
     ):
         if key not in record:
@@ -717,6 +742,12 @@ def main():
         type=float,
         default=cfg.get("min_rerank_score"),
         help="rerank 最高分低于该阈值时直接拒答「不知道」；默认值来自 eval/config.json，null 表示关闭",
+    )
+    ap.add_argument(
+        "--grounding-refuse",
+        action=argparse.BooleanOptionalAction,
+        default=cfg.get("grounding_refuse", False),
+        help="回答里出现资料原文找不到的标识符类词（带下划线或字母数字混合）时拒答「不知道」；默认值来自 eval/config.json",
     )
     ap.add_argument(
         "--rewrite",

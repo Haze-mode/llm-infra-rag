@@ -1,0 +1,16 @@
+.env
+.git
+.venv
+.idea
+__pycache__
+*.pyc
+_tmp_*
+docs
+site
+scripts
+eval/questions.json
+eval/history.jsonl
+eval/retrieval_cache*.json
+eval/rewrite_cache*.json
+corpus/*.bak.*
+corpus/raw

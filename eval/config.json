@@ -4,6 +4,7 @@
   "topk": 3,
   "rewrite": "llm",
   "min_rerank_score": 0.93,
+  "grounding_refuse": true,
   "answer": "none",
   "judge": "none"
 }
